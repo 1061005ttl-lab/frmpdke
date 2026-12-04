@@ -30828,47 +30828,79 @@ svAllocPrebuild=function(){};})();
 </style>
 <div id="cloud"><div class="box">
 <b style="font-size:18px">📊 戰情看板｜雲端資料</b>
-<input type="url" id="cl-url" placeholder="Apps Script 網址（/exec 結尾）">
-<input type="password" id="cl-key" placeholder="查詢密碼">
-<button type="button" id="cl-list">① 取得月份</button>
 <div id="cl-months"></div>
-<button type="button" id="cl-load" hidden>② 載入戰情</button>
+<button type="button" id="cl-load" hidden>載入戰情</button>
 <div id="cl-msg"></div>
+<button type="button" class="sub" id="cl-list">重新取得月份</button>
 <a class="sub" href="index.html">← 回首頁</a>
 <button type="button" class="sub" id="cl-local">改用本機檔案匯入</button>
 </div></div>
 <script>
 (function(){
-const EXEC_URL=''; /* 填入 /exec 網址後，使用者只需輸入密碼 */
+/* 直接讀 Google 試算表（共用權限需為「知道連結的人可檢視」），不需要 Apps Script、不需要密碼 */
+const SHEET_ID='1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
+const PROBE_MONTHS=9; /* 往回探測幾個月（含本月） */
 const $=id=>document.getElementById(id),msg=t=>$('cl-msg').textContent=t;
-let saved='';try{saved=localStorage.getItem('war-exec-url')||''}catch(e){}
-$('cl-url').value=EXEC_URL||saved; if(EXEC_URL)$('cl-url').hidden=true;
-async function api(q){
-  const url=$('cl-url').value.trim(); if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url))throw new Error('請填入 /exec 結尾的 Apps Script 網址');
-  const u=new URL(url);u.search=new URLSearchParams(Object.assign({key:$('cl-key').value},q));
-  const r=await fetch(u);const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error('回應格式錯誤：請確認部署的存取權為「所有人」')}
-  if(!j.ok)throw new Error(j.error);try{localStorage.setItem('war-exec-url',url)}catch(e){}return j;
+const gv=name=>'https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent(name);
+const cache={};let baseline;
+async function getCsv(name){
+  const r=await fetch(gv(name));
+  if(!r.ok){const e=new Error('讀取失敗（HTTP '+r.status+'）');e.perm=r.status===401||r.status===403;throw e}
+  const t=await r.text();
+  if(/^\s*<(!doctype|html)/i.test(t)){const e=new Error('讀不到試算表：請確認共用權限為「知道連結的人可檢視」');e.perm=true;throw e}
+  return t;
 }
-const cell=v=>/[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
-async function sheet(type,month){
-  let o=0,head,lines=[];
-  do{const j=await api({type,month,offset:o});head=j.headers;j.rows.forEach(r=>lines.push(r.map(cell).join(',')));o=j.next;msg(`讀取 ${type} ${month}：${lines.length}/${j.total}`)}while(o!==null);
-  const f=new File(['﻿'+[head.map(cell).join(',')].concat(lines).join('\r\n')],type+'.csv');f.__svRelPath=month+'/'+f.name;return f;
+async function probe(type,ym){
+  try{
+    const t=await getCsv(type+'_'+ym);
+    if(baseline&&t.trim()===baseline.trim())return false; /* 不存在的分頁會回傳預設分頁，視為沒有 */
+    if(t.trim().split(/\r?\n/).length<2)return false;
+    cache[type+'_'+ym]=t;return true;
+  }catch(e){if(e.perm)throw e;return false}
+}
+function recentMonths(){
+  const out=[],d=new Date();d.setDate(1);
+  for(let i=0;i<PROBE_MONTHS;i++){out.unshift(d.getFullYear()+String(d.getMonth()+1).padStart(2,'0'));d.setMonth(d.getMonth()-1)}
+  return out;
+}
+function file(type,ym){
+  const f=new File(['\ufeff'+cache[type+'_'+ym].replace(/^\ufeff/,'')],type+'.csv');
+  f.__svRelPath=ym+'/'+f.name;return f;
 }
 function busy(b){$('cl-list').disabled=$('cl-load').disabled=b}
-$('cl-list').onclick=async()=>{busy(true);msg('連線中…');$('cl-months').textContent='';$('cl-load').hidden=true;
-  try{const m=(await api({})).months,both=m['客戶資料'].filter(x=>m['工作管理'].includes(x));
-    if(!both.length)throw new Error('沒有客戶與工作都齊全的月份');
-    both.forEach((x,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=x;c.checked=i>=both.length-3;l.append(c,' '+x);$('cl-months').append(l)});
-    $('cl-load').hidden=false;msg('')}catch(e){msg('⚠️ '+e.message)}busy(false)};
-$('cl-load').onclick=async()=>{const ms=[...$('cl-months').querySelectorAll('input:checked')].map(c=>c.value);if(!ms.length)return msg('請勾選月份');busy(true);
-  try{const files=[];for(const m of ms){files.push(await sheet('客戶資料',m),await sheet('工作管理',m))}
+async function listMonths(){
+  busy(true);msg('連線中…');$('cl-months').textContent='';$('cl-load').hidden=true;
+  try{
+    baseline=await getCsv('__no_such_tab__').catch(e=>{if(e.perm)throw e;return null});
+    const yms=recentMonths(),ok=[];
+    await Promise.all(yms.map(async ym=>{
+      const [a,b]=await Promise.all([probe('客戶資料',ym),probe('工作管理',ym)]);
+      if(a&&b)ok.push(ym);
+    }));
+    ok.sort();
+    if(!ok.length)throw new Error('沒有客戶與工作都齊全的月份');
+    ok.forEach((x,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=x;c.checked=i>=ok.length-3;l.append(c,' '+x);$('cl-months').append(l)});
+    $('cl-load').hidden=false;msg('');
+  }catch(e){msg('⚠️ '+e.message)}
+  busy(false);
+}
+$('cl-list').onclick=listMonths;
+$('cl-load').onclick=async()=>{
+  const ms=[...$('cl-months').querySelectorAll('input:checked')].map(c=>c.value);
+  if(!ms.length)return msg('請勾選月份');
+  busy(true);
+  try{
+    const files=[];for(const m of ms){files.push(file('客戶資料',m),file('工作管理',m))}
     msg('計算中…');$('cloud').classList.add('off');await processFiles(files);
     const codes=new Set(rawCustomerAll.map(r=>r.code)),hit=workLogs.filter(r=>codes.has(r.code)).length;
     window.cloudMatch={hit,total:workLogs.length};
-    if(workLogs.length&&hit/workLogs.length<0.9)alert(`注意：工作紀錄只有 ${hit}/${workLogs.length} 筆的店家代碼對得到客戶資料，達成數字可能偏低。`);
-    msg('')}catch(e){$('cloud').classList.remove('off');msg('⚠️ '+e.message)}busy(false)};
+    if(workLogs.length&&hit/workLogs.length<0.9)alert('注意：工作紀錄只有 '+hit+'/'+workLogs.length+' 筆的店家代碼對得到客戶資料，達成數字可能偏低。');
+    msg('');
+  }catch(e){$('cloud').classList.remove('off');msg('⚠️ '+e.message)}
+  busy(false);
+};
 $('cl-local').onclick=()=>$('cloud').classList.add('off');
+listMonths(); /* 開啟即自動取得月份 */
 })();
 </script>
 </body>
