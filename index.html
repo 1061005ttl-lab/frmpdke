@@ -112,7 +112,7 @@
 <!--
 ================================================================================
   業務王看板入口 (index.html)
-  版本：Ver. 1.6.0 ｜ 最後更新：2026-07-09 17:20
+  版本：Ver. 1.7.0 ｜ 最後更新：2026-12-04（新增戰情看板固定入口）
 ================================================================================
 
 【這個檔案在做什麼】
@@ -906,12 +906,26 @@ function getTypeStyle(boardType){
   return TYPE_STYLE[boardType] || autoStyle(boardType);
 }
 
+/* 戰情看板固定入口：不走管理表（資料由 war_board.html 向 Apps Script 讀取，沒有同步時間格） */
+function renderWarCard(stage){
+  var row=document.createElement('div'); row.className='group-row';
+  row.innerHTML='<div class="group-block" style="--group-accent:#1d4ed8;max-width:260px">'+
+    '<div class="group-sublabel">戰情（1）</div>'+
+    '<div class="proj-grid" style="--group-cols:1">'+
+    '<a class="proj-card" id="card-war" href="war_board.html" style="display:block;color:inherit;text-decoration:none;--accent:#1d4ed8;--badge-bg:rgba(29,78,216,.10);--badge-fg:#1d4ed8">'+
+    '<span class="badge">📊 戰情型</span><div class="proj-name">戰情通路執行</div>'+
+    '<div class="proj-sync"><span class="proj-sync-text">五通路達成統計／進度總覽</span></div>'+
+    '<span class="proj-arrow">›</span></a></div></div>';
+  stage.appendChild(row);
+}
+
 function renderPortal(){
   document.getElementById('main-screen').style.display='flex';
   var stage=document.getElementById('stage');
   stage.innerHTML='';
+  renderWarCard(stage);
   if(!_surveys.on.length&&!_surveys.off.length){
-    stage.innerHTML='<div class="empty">目前沒有專案</div>'; return;
+    stage.insertAdjacentHTML('beforeend','<div class="empty">目前沒有專案</div>'); return;
   }
   if(_surveys.on.length){
     var lbl=document.createElement('div');
