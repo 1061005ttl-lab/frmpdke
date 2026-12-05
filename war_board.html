@@ -30830,18 +30830,15 @@ svAllocPrebuild=function(){};})();
 </style>
 <div id="cloud"><div class="box">
 <b style="font-size:18px">📊 戰情看板｜雲端資料</b>
-<div id="cl-months"></div>
-<button type="button" id="cl-load" hidden>載入戰情</button>
-<div id="cl-msg"></div>
-<button type="button" class="sub" id="cl-list">重新取得月份</button>
+<div id="cl-msg">連線中…</div>
+<button type="button" class="sub" id="cl-list" hidden>重試</button>
 <a class="sub" href="index.html">← 回首頁</a>
 <button type="button" class="sub" id="cl-local">改用本機檔案匯入</button>
 </div></div>
 <script>
 (function(){
-/* 直接讀 Google 試算表（共用權限需為「知道連結的人可檢視」），不需要 Apps Script、不需要密碼 */
+/* 開頁就自動載入：直接讀 Google 試算表（共用權限需為「知道連結的人可檢視」），不需密碼、不需選月份，有幾個月就載幾個月 */
 const SHEET_ID='1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
-const PROBE_MONTHS=9; /* 往回探測幾個月（含本月） */
 const $=id=>document.getElementById(id),msg=t=>$('cl-msg').textContent=t;
 const gv=(name,tq)=>'https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent(name)+(tq?'&tq='+encodeURIComponent(tq):'');
 const cache={};let baseline;
@@ -30852,63 +30849,48 @@ async function getCsv(name,tq){
   if(/^\s*<(!doctype|html)/i.test(t)){const e=new Error('讀不到試算表：請確認共用權限為「知道連結的人可檢視」');e.perm=true;throw e}
   return t;
 }
-async function probe(type,ym){ /* 只抓 1 列確認分頁存在，不下載整張 */
+async function probe(type,ym){ /* 只抓 1 列確認分頁存在 */
   try{
     const t=await getCsv(type+'_'+ym,'select * limit 1');
     if(baseline&&t.trim()===baseline.trim())return false; /* 不存在的分頁會回傳預設分頁，視為沒有 */
     return t.trim().split(/\r?\n/).length>=2;
   }catch(e){if(e.perm)throw e;return false}
 }
-async function full(type,ym){ /* 被勾選的月份才下載整張，且全部同時下載 */
-  const k=type+'_'+ym;
-  if(!cache[k])cache[k]=await getCsv(k);
-  return cache[k];
-}
-function recentMonths(){
-  const out=[],d=new Date();d.setDate(1);
-  for(let i=0;i<PROBE_MONTHS;i++){out.unshift(d.getFullYear()+String(d.getMonth()+1).padStart(2,'0'));d.setMonth(d.getMonth()-1)}
-  return out;
+async function findMonths(){ /* 從本月往回，每次探 6 個月；整批都沒有就停，最多 60 個月 */
+  const d=new Date();d.setDate(1);const found=[];
+  for(let b=0;b<10;b++){
+    const yms=[];for(let i=0;i<6;i++){yms.push(d.getFullYear()+String(d.getMonth()+1).padStart(2,'0'));d.setMonth(d.getMonth()-1)}
+    const hits=[];
+    await Promise.all(yms.map(async ym=>{const r=await Promise.all([probe('客戶資料',ym),probe('工作管理',ym)]);if(r[0]&&r[1])hits.push(ym)}));
+    if(!hits.length)break;
+    found.push(...hits);
+  }
+  return found.sort();
 }
 function file(type,ym){
   const f=new File(['\ufeff'+cache[type+'_'+ym].replace(/^\ufeff/,'')],type+'.csv');
   f.__svRelPath=ym+'/'+f.name;return f;
 }
-function busy(b){$('cl-list').disabled=$('cl-load').disabled=b}
-async function listMonths(){
-  busy(true);msg('連線中…');$('cl-months').textContent='';$('cl-load').hidden=true;
+async function run(){
+  $('cl-list').hidden=true;msg('連線中…');
   try{
     baseline=await getCsv('__no_such_tab__','select * limit 1').catch(e=>{if(e.perm)throw e;return null});
-    const yms=recentMonths(),ok=[];
-    await Promise.all(yms.map(async ym=>{
-      const [a,b]=await Promise.all([probe('客戶資料',ym),probe('工作管理',ym)]);
-      if(a&&b)ok.push(ym);
-    }));
-    ok.sort();
-    if(!ok.length)throw new Error('沒有客戶與工作都齊全的月份');
-    ok.forEach((x,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.value=x;c.checked=i>=ok.length-3;l.append(c,' '+x);$('cl-months').append(l)});
-    $('cl-load').hidden=false;msg('');
-  }catch(e){msg('⚠️ '+e.message)}
-  busy(false);
-}
-$('cl-list').onclick=listMonths;
-$('cl-load').onclick=async()=>{
-  const ms=[...$('cl-months').querySelectorAll('input:checked')].map(c=>c.value);
-  if(!ms.length)return msg('請勾選月份');
-  busy(true);
-  try{
-    msg('下載資料中…');
-    await Promise.all(ms.flatMap(m=>[full('客戶資料',m),full('工作管理',m)]));
-    const files=[];for(const m of ms){files.push(file('客戶資料',m),file('工作管理',m))}
-    msg('計算中…');$('cloud').classList.add('off');await processFiles(files);
+    const ms=await findMonths();
+    if(!ms.length)throw new Error('沒有客戶與工作都齊全的月份');
+    const jobs=ms.flatMap(m=>[['客戶資料',m],['工作管理',m]]);let n=0;
+    msg('下載資料中… 0/'+jobs.length);
+    await Promise.all(jobs.map(async j=>{cache[j[0]+'_'+j[1]]=await getCsv(j[0]+'_'+j[1]);msg('下載資料中… '+(++n)+'/'+jobs.length)}));
+    const files=[];ms.forEach(m=>files.push(file('客戶資料',m),file('工作管理',m)));
+    msg('計算中…（'+ms.length+' 個月）');$('cloud').classList.add('off');await processFiles(files);
     const codes=new Set(rawCustomerAll.map(r=>r.code)),hit=workLogs.filter(r=>codes.has(r.code)).length;
     window.cloudMatch={hit,total:workLogs.length};
     if(workLogs.length&&hit/workLogs.length<0.9)alert('注意：工作紀錄只有 '+hit+'/'+workLogs.length+' 筆的店家代碼對得到客戶資料，達成數字可能偏低。');
     msg('');
-  }catch(e){$('cloud').classList.remove('off');msg('⚠️ '+e.message)}
-  busy(false);
-};
+  }catch(e){$('cloud').classList.remove('off');msg('⚠️ '+e.message);$('cl-list').hidden=false}
+}
+$('cl-list').onclick=run;
 $('cl-local').onclick=()=>$('cloud').classList.add('off');
-listMonths(); /* 開啟即自動取得月份 */
+run();
 })();
 </script>
 </body>
