@@ -25918,29 +25918,27 @@ function svExportOpen(){ABX.entry()}
             if (lines.length && lines[lines.length - 1] === '') lines.pop();
             return lines.map(l => l.split(','));
         }
-        // 有雙引號的路徑（Google 試算表匯出的 CSV 每個欄位都有引號，不會走上面的快速路徑）：
-        // 改用 indexOf／slice 整段切，不再逐字元串接；語意與舊版狀態機逐字相同（"" 轉成 "、\r 忽略、引號內可含逗號與換行）。
         const rows = [];
+        let row = [];
+        let field = '';
+        let inQuotes = false;
         const len = text.length;
-        let row = [], field = '', i = 0;
-        while (i < len) {
-            const ch = text.charCodeAt(i);
-            if (ch === 34) {
-                let start = i + 1, j = start;
-                for (;;) {
-                    const q = text.indexOf('"', j);
-                    if (q < 0) { field += text.slice(start); i = len; break; }
-                    if (text.charCodeAt(q + 1) === 34) { field += text.slice(start, q + 1); start = j = q + 2; continue; }
-                    field += text.slice(start, q); i = q + 1; break;
+        for (let i = 0; i < len; i++) {
+            const ch = text[i];
+            if (inQuotes) {
+                if (ch === '"') {
+                    if (text[i + 1] === '"') { field += '"'; i++; }
+                    else { inQuotes = false; }
+                } else {
+                    field += ch;
                 }
-            } else if (ch === 44) { row.push(field); field = ''; i++; }
-            else if (ch === 10) { row.push(field); field = ''; rows.push(row); row = []; i++; }
-            else if (ch === 13) { i++; }
-            else {
-                let j = i + 1;
-                while (j < len) { const c = text.charCodeAt(j); if (c === 44 || c === 10 || c === 13 || c === 34) break; j++; }
-                field += text.slice(i, j); i = j;
+                continue;
             }
+            if (ch === '"') { inQuotes = true; }
+            else if (ch === ',') { row.push(field); field = ''; }
+            else if (ch === '\r') { /* 統一交給 \n 分行，這裡直接忽略 */ }
+            else if (ch === '\n') { row.push(field); field = ''; rows.push(row); row = []; }
+            else { field += ch; }
         }
         // 檔案結尾若沒有換行，最後一欄／一列還沒被推進陣列，這裡補上
         if (field.length || row.length) { row.push(field); rows.push(row); }
@@ -30825,72 +30823,101 @@ svAllocPrebuild=function(){};})();
 #cloud button,#cloud a{padding:10px;font-size:15px;font-weight:700;border-radius:8px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
 #cloud .sub{background:#fff;color:#1d4ed8}
 #cl-months{display:flex;flex-wrap:wrap;gap:8px}
-#cl-msg{font-size:14px;white-space:pre-line}
+#cl-msg{font-size:14px;white-space:pre-line;font-variant-numeric:tabular-nums}
 @media(max-width:640px){.overview-panel .raw-modal-header{flex-wrap:wrap!important;height:auto!important;gap:8px;padding:10px!important}.overview-panel .raw-modal-header *{white-space:nowrap}.overview-panel .raw-modal-header>*{flex-wrap:wrap;max-width:100%}}
 </style>
 <div id="cloud"><div class="box">
-<b style="font-size:18px">📊 戰情看板｜雲端資料</b>
-<div id="cl-msg">連線中…</div>
-<button type="button" class="sub" id="cl-list" hidden>重試</button>
+<b style="font-size:18px">📊 戰情看板</b>
+<div id="cl-msg">讀取雲端資料中…</div>
+<button type="button" id="cl-retry" hidden>重新讀取</button>
 <a class="sub" href="index.html">← 回首頁</a>
 <button type="button" class="sub" id="cl-local">改用本機檔案匯入</button>
 </div></div>
 <script>
 (function(){
-/* 開頁就自動載入：直接讀 Google 試算表（共用權限需為「知道連結的人可檢視」），不需密碼、不需選月份，有幾個月就載幾個月 */
 const SHEET_ID='1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
+const MONTHS=3, LOOKBACK=12; /* 讀最新幾個月／往回找幾個月 */
+const NEED={'客戶資料':['年份','月份','營業處名稱','主要訪員','店家代碼'],'工作管理':['年份','月份','營業處','打卡時間','店家代碼']};
 const $=id=>document.getElementById(id),msg=t=>$('cl-msg').textContent=t;
-const gv=(name,tq)=>'https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent(name)+(tq?'&tq='+encodeURIComponent(tq):'');
-const cache={};let baseline;
-async function getCsv(name,tq){
-  const r=await fetch(gv(name,tq));
-  if(!r.ok){const e=new Error('讀取失敗（HTTP '+r.status+'）');e.perm=r.status===401||r.status===403;throw e}
-  const t=await r.text();
-  if(/^\s*<(!doctype|html)/i.test(t)){const e=new Error('讀不到試算表：請確認共用權限為「知道連結的人可檢視」');e.perm=true;throw e}
-  return t;
+async function get(type,month,tq){
+  const u='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent(type+'_'+month)+(tq?'&tq='+encodeURIComponent(tq):'');
+  let r;try{r=await fetch(u,{cache:'no-store'})}catch(e){throw new Error('無法讀取試算表。請確認網路，以及試算表共用為「知道連結的任何人可檢視」')}
+  const t=await r.text();if(!r.ok||/^\s*</.test(t))throw new Error('無法讀取試算表。請確認共用為「知道連結的任何人可檢視」');return t;
 }
-async function probe(type,ym){ /* 只抓 1 列確認分頁存在 */
+/* 分頁不存在時 gviz 會回第一個分頁，所以要核對欄名與年月 */
+function valid(text,type,month){
+  const rows=parseCSVText(text.split('\n').slice(0,40).join('\n'));if(rows.length<2)return false;
+  const h=rows[0].map(x=>x.trim()),d=rows[1];if(!NEED[type].every(n=>h.includes(n)))return false;
+  return d[h.indexOf('年份')].trim()+d[h.indexOf('月份')].trim().padStart(2,'0')===month;
+}
+/* 資料時間戳：讀 GAS 寫的「資料時間」分頁；讀不到就明確顯示警告，不隱藏 */
+async function getStamps(){
   try{
-    const t=await getCsv(type+'_'+ym,'select * limit 1');
-    if(baseline&&t.trim()===baseline.trim())return false; /* 不存在的分頁會回傳預設分頁，視為沒有 */
-    return t.trim().split(/\r?\n/).length>=2;
-  }catch(e){if(e.perm)throw e;return false}
+    const u='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent('資料時間');
+    const r=await fetch(u,{cache:'no-store'});const t=await r.text();if(!r.ok||/^\s*</.test(t))return null;
+    const rows=parseCSVText(t);const h=(rows[0]||[]).map(x=>x.trim());
+    if(!['類型','月份','更新時間','最後確認'].every(n=>h.includes(n)))return null;
+    const map={};rows.slice(1).forEach(r=>{map[r[h.indexOf('類型')].trim()+'|'+r[h.indexOf('月份')].trim()]={upd:r[h.indexOf('更新時間')].trim(),chk:r[h.indexOf('最後確認')].trim()}});
+    return map;
+  }catch(e){return null}
 }
-async function findMonths(){ /* 從本月往回，每次探 6 個月；整批都沒有就停，最多 60 個月 */
-  const d=new Date();d.setDate(1);const found=[];
-  for(let b=0;b<10;b++){
-    const yms=[];for(let i=0;i<6;i++){yms.push(d.getFullYear()+String(d.getMonth()+1).padStart(2,'0'));d.setMonth(d.getMonth()-1)}
-    const hits=[];
-    await Promise.all(yms.map(async ym=>{const r=await Promise.all([probe('客戶資料',ym),probe('工作管理',ym)]);if(r[0]&&r[1])hits.push(ym)}));
-    if(!hits.length)break;
-    found.push(...hits);
+const tsMs=s=>{const m=/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(s||'');return m?Date.parse(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':00+08:00'):NaN};
+const short=s=>{const m=/^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)/.exec(s||'');return m?m[1]+'/'+m[2]+' '+m[3]:'無紀錄'};
+function showStamp(months,stamps){
+  let el=$('cl-stamp');if(!el){el=document.createElement('div');el.id='cl-stamp';document.body.appendChild(el);document.body.style.paddingBottom='34px'}
+  const last=months[months.length-1],parts=[];let worst=0,missing=false;
+  [['客戶資料','客戶'],['工作管理','工作']].forEach(([k,n])=>{
+    const r=stamps&&stamps[k+'|'+last];
+    if(!r||isNaN(tsMs(r.upd))){missing=true;parts.push(n+' 無紀錄');return}
+    const fresh=Math.max(tsMs(r.upd),isNaN(tsMs(r.chk))?0:tsMs(r.chk)),age=(Date.now()-fresh)/3600000;worst=Math.max(worst,age);
+    parts.push(n+' '+short(r.upd));
+  });
+  const lvl=missing?2:worst>24?2:worst>6?1:0,icon=['🟢','🟡','🔴'][lvl];
+  el.textContent=icon+' 資料時間（'+last+'）｜'+parts.join('｜')+(missing?'｜⚠ 無法確認資料新舊':lvl===2?'｜⚠ 超過 24 小時未更新':'');
+  el.title=(stamps?months.map(m=>['客戶資料','工作管理'].map(k=>{const r=stamps[k+'|'+m];return m+' '+k+'：'+(r?'更新 '+r.upd+'，最後確認 '+r.chk:'無紀錄')}).join('\n')).join('\n'):'讀不到「資料時間」分頁')+'\n（台北時間；點一下收合）';
+  el.style.cssText='position:fixed;left:8px;bottom:8px;z-index:7999;font-size:13px;padding:6px 10px;border-radius:8px;max-width:calc(100% - 16px);cursor:pointer;color:#fff;background:'+['#14532d','#92400e','#991b1b'][lvl];
+  el.onclick=()=>{el.dataset.c=el.dataset.c?'':'1';el.style.maxWidth=el.dataset.c?'38px':'calc(100% - 16px)';el.style.overflow='hidden';el.style.whiteSpace='nowrap'};
+}
+async function findMonths(){
+  const now=new Date(),all=[];
+  for(let i=0;i<LOOKBACK;i++){const d=new Date(now.getFullYear(),now.getMonth()-i,1);all.push(''+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0'))}
+  const found=[];
+  /* 每次同時查 6 個月 */
+  for(let i=0;i<all.length&&found.length<MONTHS;i+=6){
+    const part=all.slice(i,i+6);
+    const ok=await Promise.all(part.map(async m=>(await Promise.all(Object.keys(NEED).map(async t=>valid(await get(t,m,'select * limit 1'),t,m)))).every(Boolean)));
+    part.forEach((m,k)=>{if(ok[k]&&found.length<MONTHS)found.push(m)});
   }
-  return found.sort();
+  if(!found.length)throw new Error('找不到客戶與工作都有資料的月份');
+  return found.reverse();
 }
-function file(type,ym){
-  const f=new File(['\ufeff'+cache[type+'_'+ym].replace(/^\ufeff/,'')],type+'.csv');
-  f.__svRelPath=ym+'/'+f.name;return f;
-}
-async function run(){
-  $('cl-list').hidden=true;msg('連線中…');
+async function load(){
+  $('cloud').classList.remove('off');$('cl-retry').hidden=true;
+  const t0=performance.now(),sec=t=>((performance.now()-t)/1000).toFixed(1)+' 秒';
+  let timer;
   try{
-    baseline=await getCsv('__no_such_tab__','select * limit 1').catch(e=>{if(e.perm)throw e;return null});
-    const ms=await findMonths();
-    if(!ms.length)throw new Error('沒有客戶與工作都齊全的月份');
-    const jobs=ms.flatMap(m=>[['客戶資料',m],['工作管理',m]]);let n=0;
-    msg('下載資料中… 0/'+jobs.length);
-    await Promise.all(jobs.map(async j=>{cache[j[0]+'_'+j[1]]=await getCsv(j[0]+'_'+j[1]);msg('下載資料中… '+(++n)+'/'+jobs.length)}));
-    const files=[];ms.forEach(m=>files.push(file('客戶資料',m),file('工作管理',m)));
-    msg('計算中…（'+ms.length+' 個月）');$('cloud').classList.add('off');await processFiles(files);
+    msg('尋找資料月份…');
+    const stampP=getStamps();
+    const months=await findMonths(),tFind=sec(t0),t1=performance.now();
+    const jobs=[];months.forEach(m=>Object.keys(NEED).forEach(t=>jobs.push([t,m])));
+    let done=0;const show=()=>msg('下載資料 '+done+'/'+jobs.length+'（'+months.join('、')+'）\n已經過 '+sec(t1));
+    show();timer=setInterval(show,500);
+    const files=await Promise.all(jobs.map(async([t,m])=>{
+      const text=await get(t,m);if(!valid(text,t,m))throw new Error(t+'_'+m+' 內容與月份不符');
+      const f=new File(['﻿'+text],t+'.csv');f.__svRelPath=m+'/'+f.name;done++;return f;
+    }));
+    clearInterval(timer);const tDown=sec(t1),t2=performance.now();
+    $('cloud').classList.add('off');await processFiles(files);
+    const time='找月份 '+tFind+'｜下載 '+tDown+'｜計算 '+sec(t2);
+    showStamp(months,await stampP);
     const codes=new Set(rawCustomerAll.map(r=>r.code)),hit=workLogs.filter(r=>codes.has(r.code)).length;
-    window.cloudMatch={hit,total:workLogs.length};
+    window.cloudMatch={hit,total:workLogs.length,months,time};
     if(workLogs.length&&hit/workLogs.length<0.9)alert('注意：工作紀錄只有 '+hit+'/'+workLogs.length+' 筆的店家代碼對得到客戶資料，達成數字可能偏低。');
-    msg('');
-  }catch(e){$('cloud').classList.remove('off');msg('⚠️ '+e.message);$('cl-list').hidden=false}
+  }catch(e){clearInterval(timer);$('cloud').classList.remove('off');msg('⚠️ '+e.message);$('cl-retry').hidden=false}
 }
-$('cl-list').onclick=run;
+$('cl-retry').onclick=load;
 $('cl-local').onclick=()=>$('cloud').classList.add('off');
-run();
+window.addEventListener('load',load);
 })();
 </script>
 </body>
