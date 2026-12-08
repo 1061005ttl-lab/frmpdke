@@ -14234,6 +14234,8 @@ runPostParsePipeline=async function(){const r=await run.apply(this,arguments);se
 svAllocPrebuild=function(){};
 buildOverlapContext=function(){};buildCrossStaffStoreDayContext=function(){};buildGpsOffsetContext=function(){};
 classifyCheckinAnomaly=function(){return '-'};
+/* 業務員姓名原本是連到業務員日誌的超連結，日誌已刪：只顯示名字 */
+ovStaffNameHtml=function(name){return esc(name)};
 document.title='訪頻追追追';})();
 </script>
 <style id="cloud-css">
@@ -14248,12 +14250,61 @@ document.title='訪頻追追追';})();
 #cl-pick .hint{font-size:14px;color:#1e3a8a}
 #cl-pick label{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#0f172a}
 #cl-pick label span{flex:0 0 4em}
-#cl-pick select{flex:1;min-width:0;padding:10px;font-size:16px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a}
+/* 儀表板共用樣式把 select 高度鎖 26px，這裡要蓋掉，不然 iPhone 上字被切掉一半 */
+#cl-pick select{flex:1;min-width:0;height:auto!important;min-height:44px;line-height:1.3!important;padding:8px 10px!important;font-size:17px!important;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a}
+/* 表頭第二列「店數／已達…」的固定位置是照電腦版第一列高度寫死的（37.6px），手機上會蓋住第一筆資料：訪頻追追追表頭不上下固定 */
+.overview-panel thead th{top:auto!important}
 #cl-pick label[hidden]{display:none}
 #cl-msg{font-size:15px;white-space:pre-line;font-variant-numeric:tabular-nums}
 #cl-msg:empty{display:none}
-#cl-stamp a{color:#fff;text-decoration:underline;margin-left:6px;font-weight:700}
-@media(max-width:640px){.overview-panel .raw-modal-header{flex-wrap:wrap!important;height:auto!important;gap:8px;padding:10px!important}.overview-panel .raw-modal-header *{white-space:nowrap}.overview-panel .raw-modal-header>*{flex-wrap:wrap;max-width:100%}}
+/* 資料時間：標題下一行小灰字；只有超過 24 小時沒更新、或讀不到更新時間才變紅 */
+#war-stamp{font-size:13px;color:#475569;padding:6px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;line-height:1.5}
+#war-stamp.bad{color:#b91c1c;font-weight:700;background:#fef2f2}
+#war-stamp a{color:#1d4ed8;text-decoration:underline;margin-left:8px;font-weight:700;white-space:nowrap}
+/* 選了處／所／人：只有一個處（合計＝處那行）、一個所（處那行＝所那行）……重複的那幾行不顯示 */
+.war-sc-b .ov-row-total,.war-sc-o .ov-row-total,.war-sc-s .ov-row-total,.war-sc-o .ov-row-branch,.war-sc-s .ov-row-branch,.war-sc-s .ov-row-office{display:none}
+.war-sc-b #ovb-b,.war-sc-o #ovb-b,.war-sc-s #ovb-b{display:none}
+.war-sc-b .ovb-r.l0,.war-sc-o .ovb-r.l0,.war-sc-s .ovb-r.l0,.war-sc-o .ovb-r.l1,.war-sc-s .ovb-r.l1,.war-sc-s .ovb-r.l2{display:none}
+/* 點數字：從下方滑出店家清單 */
+#war-sheet{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
+#war-sheet .ws-box{background:#fff;color:#0f172a;width:100%;max-width:640px;max-height:82vh;border-radius:14px 14px 0 0;display:flex;flex-direction:column;box-shadow:0 -6px 24px rgba(0,0,0,.2)}
+#war-sheet .ws-h{display:flex;align-items:center;gap:8px;padding:12px 12px 10px 16px;border-bottom:1px solid #e2e8f0}
+#war-sheet .ws-h b{flex:1;font-size:16px;line-height:1.35}
+#war-sheet .ws-h small{display:block;font-size:13px;color:#64748b;font-weight:400}
+#war-sheet .ws-x{flex:0 0 44px;height:44px;border:0;border-radius:22px;background:#f1f5f9;font-size:20px;color:#334155;cursor:pointer}
+#war-sheet .ws-list{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 0 16px}
+#war-sheet .ws-g{position:sticky;top:0;background:#eef2ff;color:#1e3a8a;font-size:14px;font-weight:700;padding:6px 16px}
+#war-sheet .ws-r{padding:8px 16px;border-bottom:1px solid #f1f5f9}
+#war-sheet .ws-n{font-size:15px;font-weight:700}
+#war-sheet .ws-d{font-size:13px;color:#475569;margin-top:2px;font-variant-numeric:tabular-nums}
+#war-sheet .ws-empty{padding:24px 16px;font-size:15px;color:#475569}
+@media(max-width:768px){
+  /* 手機：拿掉最上面的儀表板導覽列；關閉鈕也收掉（關掉會跑到手機上用不到的主表，回不來） */
+  #app>.header,#overview-close-btn{display:none!important}
+  /* 藍色標題區縮成兩行：①標題＋月份 ②達成統計／進度總覽＋主要通路／全部店家 */
+  .overview-panel .raw-modal-header{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:8px!important;padding:10px 12px!important;height:auto!important;min-height:0!important}
+  .overview-panel .ov-title-group,.overview-panel .ov-header-controls{display:contents!important}
+  .overview-panel .raw-modal-header h3{order:1;margin:0!important;font-size:18px!important;white-space:nowrap}
+  .overview-panel .ov-month-nav{order:2;margin-left:auto!important}
+  .overview-panel .ov-view-tabs{order:3;margin:0!important}
+  .overview-panel .ov-scope-group{order:4;margin-left:auto!important}
+  .overview-panel .ov-warn{order:5;flex-basis:100%}
+  .overview-panel .ov-hint,.overview-panel .ov-month-label{display:none!important}
+  .overview-panel .ov-view-btn,.overview-panel .ov-scope-btn{font-size:14px!important;padding:6px 10px!important;white-space:nowrap}
+  /* 通路一排，左右滑 */
+  .overview-panel .ov-tab-bar{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .overview-panel .ov-tab-btn{flex:0 0 auto}
+  /* 進度總覽上方那段長說明在手機上佔掉半個畫面 */
+  .overview-panel .ovb-line>span:last-child{display:none}
+  /* 進度總覽：單位欄從 13rem 縮窄、縮排變小，進度格才看得到 */
+  .overview-panel .ovb-t colgroup col:first-child{width:6.5rem!important}
+  .overview-panel .ovb-t colgroup col:nth-child(2){width:3rem!important}
+  .overview-panel .ovb-t th.ovb-h1,.overview-panel .ovb-t .ovb-s{left:6.5rem!important}
+  .overview-panel .ovb-r .ovb-lab{padding-left:.4rem!important;text-align:left!important;white-space:normal!important}
+  .overview-panel .ovb-r.l2 .ovb-lab{padding-left:.6rem!important}
+  .overview-panel .ovb-r.l3 .ovb-lab{padding-left:1rem!important}
+  .overview-panel .ovb-sub{display:none}
+}
 </style>
 <div id="cloud"><div class="box">
 <b style="font-size:19px">📊 訪頻追追追</b>
@@ -14305,21 +14356,100 @@ async function getStamps(){
 const tsMs=s=>{const m=/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(s||'');return m?Date.parse(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':00+08:00'):NaN};
 const short=s=>{const m=/^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)/.exec(s||'');return m?m[1]+'/'+m[2]+' '+m[3]:'無紀錄'};
 const scopeText=sc=>!sc.b?'全台':[sc.b,sc.o,sc.s].filter(Boolean).join('・');
+/* 資料時間：算好放 STAMP，由下面的 decorate() 放到訪頻追追追標題下（換月份、切頁籤會重畫標題，所以每次重畫都補回去） */
+let STAMP=null;
 function showStamp(months,stamps,sc){
-  let el=$('cl-stamp');if(!el){el=document.createElement('div');el.id='cl-stamp';document.body.appendChild(el);document.body.style.paddingBottom='40px'}
-  const last=months[months.length-1],parts=[];let worst=0,missing=false;
-  [['客戶資料','客戶'],['工作管理','工作']].forEach(([k,n])=>{
+  const last=months[months.length-1];let oldest=Infinity,oldestTxt='',missing=false;
+  ['客戶資料','工作管理'].forEach(k=>{
     const r=stamps&&stamps[k+'|'+last];
-    if(!r||isNaN(tsMs(r.upd))){missing=true;parts.push(n+' 無紀錄');return}
-    const fresh=Math.max(tsMs(r.upd),isNaN(tsMs(r.chk))?0:tsMs(r.chk)),age=(Date.now()-fresh)/3600000;worst=Math.max(worst,age);
-    parts.push(n+' '+short(r.upd));
+    if(!r||isNaN(tsMs(r.upd))){missing=true;return}
+    const fresh=Math.max(tsMs(r.upd),isNaN(tsMs(r.chk))?0:tsMs(r.chk));
+    if(fresh<oldest){oldest=fresh;oldestTxt=short(r.upd)}
   });
-  const lvl=missing?2:worst>24?2:worst>6?1:0,icon=['🟢','🟡','🔴'][lvl];
-  el.textContent=icon+' 範圍：'+scopeText(sc)+'｜資料時間（'+last+'）｜'+parts.join('｜')+(missing?'｜⚠ 無法確認資料新舊':lvl===2?'｜⚠ 超過 24 小時未更新':'');
-  const a=document.createElement('a');a.href='#';a.textContent='換範圍';a.onclick=e=>{e.preventDefault();e.stopPropagation();repick()};el.appendChild(a);
-  el.title=(stamps?months.map(m=>['客戶資料','工作管理'].map(k=>{const r=stamps[k+'|'+m];return m+' '+k+'：'+(r?'更新 '+r.upd+'，最後確認 '+r.chk:'無紀錄')}).join('\n')).join('\n'):'讀不到「資料時間」分頁')+'\n（台北時間）';
-  el.style.cssText='position:fixed;left:8px;bottom:8px;z-index:7999;font-size:13px;padding:6px 10px;border-radius:8px;max-width:calc(100% - 16px);color:#fff;background:'+['#14532d','#92400e','#991b1b'][lvl];
+  const bad=missing||(Date.now()-oldest)/3600000>24;
+  STAMP={bad,text:'範圍：'+scopeText(sc)+'｜'+(missing?'⚠ 讀不到資料更新時間':'資料 '+oldestTxt+' 更新'+(bad?'（⚠ 超過 24 小時）':'')),
+    title:(stamps?months.map(m=>['客戶資料','工作管理'].map(k=>{const r=stamps[k+'|'+m];return m+' '+k+'：'+(r?'更新 '+r.upd+'，最後確認 '+r.chk:'無紀錄')}).join('\n')).join('\n'):'讀不到「資料時間」分頁')+'\n（台北時間）'};
+  decorate();
 }
+/* ---- 訪頻追追追畫面補強（每次重畫後執行） ----
+   ①標題下補資料時間 ②按鈕字縮短（手機一行放得下） ③選了處／所：自動展開到所／人（只做一次，之後使用者自己收合就不再動） */
+const SHORT={stats:'達成統計',gantt:'進度總覽',main:'主要通路',all:'全部店家'};
+function decorate(){
+  const p=document.querySelector('.overview-panel');if(!p)return;
+  const hd=p.querySelector('.raw-modal-header');
+  if(hd&&STAMP){let el=$('war-stamp');
+    if(!el||el.previousElementSibling!==hd){if(el)el.remove();el=document.createElement('div');el.id='war-stamp';hd.after(el)}
+    const want=STAMP.text;if(el.dataset.t!==want){el.dataset.t=want;el.textContent=want;el.title=STAMP.title;el.className=STAMP.bad?'bad':'';
+      const a=document.createElement('a');a.href='#';a.textContent='換範圍';a.onclick=e=>{e.preventDefault();e.stopPropagation();repick()};el.appendChild(a)}}
+  const hint=p.querySelector('#ov-hint');if(hint&&hint.textContent!=='點數字看店家清單')hint.textContent='點數字看店家清單';
+  p.querySelectorAll('.ov-view-btn,.ov-scope-btn').forEach(b=>{const t=SHORT[b.dataset.view||b.dataset.scope];if(t&&b.textContent!==t)b.textContent=t});
+  const sc=window.__warScope,th=p.querySelector('.ov-th-branch');
+  if(th&&sc&&sc.b&&th.textContent!=='單位')th.textContent='單位';
+  if(sc&&sc.b&&!p.dataset.warExp&&p.querySelector('[data-toggle-branch]')){
+    p.dataset.warExp='1';
+    const bEl=[...p.querySelectorAll('[data-toggle-branch]')].find(e=>e.dataset.toggleBranch===sc.b);
+    if(bEl&&!p.querySelector('[data-toggle-office]'))bEl.click();
+    if(sc.o){const oEl=[...p.querySelectorAll('[data-toggle-office]')].find(e=>e.dataset.toggleOffice===sc.o);if(oEl&&!p.querySelector('.ov-row-staff'))oEl.click()}
+  }
+}
+new MutationObserver(decorate).observe($('page-view'),{childList:true,subtree:true});
+/* ---- 點數字：不跳到主表（手機上用不到），改從下方滑出這些店 ----
+   店家清單跟儀表板「點數字跳到主表」用同一套條件（通路、主要組合、處／所／人、達成狀態），數字對得起來。 */
+function storesOf(ch,b,o,s,ach,ym){
+  currentChannel=ch;currentMonth=ym||null;
+  if(overviewScope==='main')applyMainComboDefault(ch);else{msState.level=[];msState.type=[]}
+  msState.branch=b?[b]:[];msState.office=o?[o]:[];msState.staff=s?[s]:[];msState.achievement=[];
+  rebuildChannelData();initFilters();overviewBackgroundDirty=true;
+  const opt=ach?currentAchievementOptions.find(x=>x.label===ach):null,t=opt&&opt.test,L=msState.level,T=msState.type;
+  return cvsTrackerData.filter(d=>(!b||d.branch===b)&&(!o||d.office===o)&&(!s||d.mainStaff===s)&&(!L.length||L.includes(d.storeLevel))&&(!T.length||T.includes(d.type))&&(!t||t(d)));
+}
+function detail(d){
+  const p=[];
+  if(d.history)p.push(topMonths.slice().reverse().map(m=>parseInt(m.slice(4),10)+'月'+(d.history[m]||'－')).join(' '));
+  else if(d.counts){p.push('到訪 '+(d.counts['訪']||0)+' 天');Object.keys(d.counts).forEach(k=>{if(k!=='訪'&&d.counts[k])p.push(k+' '+d.counts[k])})}
+  if(d.lastVisitDate)p.push('最後 '+d.lastVisitDate+(d.lastVisitStaff&&d.lastVisitStaff!==d.mainStaff?' '+d.lastVisitStaff:''));
+  return p.join('｜');
+}
+function closeSheet(){const s=$('war-sheet');if(s)s.remove()}
+function openSheet(q){
+  closeSheet();
+  const who=q.s||q.o||q.b||'全部',chL=(CHANNELS[q.ch]||{}).label||'';
+  const sh=document.createElement('div');sh.id='war-sheet';
+  sh.innerHTML='<div class="ws-box" role="dialog"><div class="ws-h"><b></b><button type="button" class="ws-x" aria-label="關閉">✕</button></div><div class="ws-list"><div class="ws-empty">整理中…</div></div></div>';
+  sh.querySelector('.ws-h b').textContent=who+'・'+chL+(q.ach?'・'+q.ach:'');
+  sh.onclick=e=>{if(e.target===sh||e.target.closest('.ws-x'))closeSheet()};
+  document.body.appendChild(sh);
+  setTimeout(()=>{
+    let rows=storesOf(q.ch,q.b,q.o,q.s,q.ach,q.ym);
+    if(q.alt&&!rows.length){rows=storesOf(q.ch,q.b,q.o,q.s,q.alt,q.ym);sh.querySelector('.ws-h b').textContent=who+'・'+chL+'・'+q.alt}
+    rows.sort((a,b)=>zhCompare(a.mainStaff||'',b.mainStaff||'')||zhCompare(a.cleanedName||a.name||'',b.cleanedName||b.name||''));
+    const h=sh.querySelector('.ws-h b'),sm=document.createElement('small');sm.textContent='共 '+rows.length+' 家';h.appendChild(sm);
+    const list=sh.querySelector('.ws-list');
+    if(!rows.length){list.innerHTML='<div class="ws-empty">沒有店家。</div>';return}
+    const group=!q.s&&new Set(rows.map(r=>r.mainStaff)).size>1,cnt={};
+    if(group)rows.forEach(r=>{cnt[r.mainStaff]=(cnt[r.mainStaff]||0)+1});
+    let html='',cur=null;
+    rows.forEach(r=>{
+      if(group&&r.mainStaff!==cur){cur=r.mainStaff;html+='<div class="ws-g">'+esc(cur||'（未指定）')+'・'+cnt[cur]+' 家</div>'}
+      html+='<div class="ws-r"><div class="ws-n">'+esc(r.cleanedName||r.name||r.code)+'</div><div class="ws-d">'+esc(detail(r))+'</div></div>';
+    });
+    list.innerHTML=html;
+  },30);
+}
+window.addEventListener('click',e=>{
+  const p=e.target.closest&&e.target.closest('.overview-panel');if(!p)return;
+  /* 達成統計：格子上原本的 onclick＝overviewJump(通路, 處, 所, 人, 達成狀態, 月份)，直接拿那幾個值 */
+  const td=e.target.closest('[onclick*="overviewJump("]');
+  if(td){const m=/overviewJump\(([\s\S]*?)\);\s*this\.closest/.exec(td.getAttribute('onclick'));if(!m)return;
+    let a;try{a=Function('return ['+m[1]+']')()}catch(err){return}
+    e.preventDefault();e.stopPropagation();openSheet({ch:a[0],b:a[1],o:a[2],s:a[3],ach:a[4],ym:a[5]});return}
+  /* 進度總覽：格子帶 data-n（b|處|o|所|s|人）與 data-c（通路:項目）；有未達看未達，全達成看已達（同儀表板） */
+  const g=e.target.closest('[data-n][data-c]');
+  if(g){const k=g.dataset.n.split('|'),id=g.dataset.c,i=id.indexOf(':'),ch=id.slice(0,i),lab=id.slice(i+1);
+    const cd=(getOverviewChannelData(overviewMonth)||[]).find(c=>c.key===ch),pd=cd&&cd.pairCols.find(x=>x.label===lab);if(!pd)return;
+    e.preventDefault();e.stopPropagation();const pop=document.querySelector('.ovb-pop');if(pop)pop.remove();
+    openSheet({ch,b:k[1]||null,o:k[3]||null,s:k[5]||null,ach:pd.undoneLabel,alt:pd.doneLabel,ym:cd.ym})}
+},true);
 /* 換範圍：重新整理頁面再選（順便把手機記憶體整個放掉） */
 function repick(){try{sessionStorage.setItem('war-repick','1')}catch(e){}location.reload()}
 async function findMonths(){
@@ -14403,6 +14533,7 @@ async function load(){
     }
     custText='';
     clearInterval(timer);const tDown=sec(t1),t2=performance.now();
+    window.__warScope=sc;document.body.classList.add('war-sc-'+(sc.s?'s':sc.o?'o':sc.b?'b':'all'));
     $('cloud').classList.add('off');await processFiles(files);
     const time='找月份 '+tFind+'｜下載 '+tDown+'｜計算 '+sec(t2);
     showStamp(months,await stampP,sc);
