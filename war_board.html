@@ -14275,8 +14275,13 @@ document.title='訪頻追追追';})();
 #war-sheet .ws-list{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 0 16px}
 #war-sheet .ws-g{position:sticky;top:0;background:#eef2ff;color:#1e3a8a;font-size:14px;font-weight:700;padding:6px 16px}
 #war-sheet .ws-r{padding:8px 16px;border-bottom:1px solid #f1f5f9}
-#war-sheet .ws-n{font-size:15px;font-weight:700}
+#war-sheet .ws-t{display:flex;align-items:baseline;gap:8px}
+#war-sheet .ws-n{font-size:15px;font-weight:700;flex:1;min-width:0}
+#war-sheet .ws-lv{flex:0 0 auto;font-size:13px;font-weight:700;color:#1e3a8a;background:#eef2ff;border-radius:6px;padding:1px 8px}
+#war-sheet .ws-m{font-size:13px;color:#64748b;margin-top:1px}
 #war-sheet .ws-d{font-size:13px;color:#475569;margin-top:2px;font-variant-numeric:tabular-nums}
+#war-sheet .ws-d .no{color:#b91c1c;font-weight:700}
+#war-sheet .ws-d .ok{color:#15803d}
 #war-sheet .ws-empty{padding:24px 16px;font-size:15px;color:#475569}
 #sv-import-done-badge{display:none!important}
 /* ---- 手機卡片（一個單位一張卡） ---- */
@@ -14578,12 +14583,30 @@ function storesOf(ch,b,o,s,ach,ym){
   const opt=ach?currentAchievementOptions.find(x=>x.label===ach):null,t=opt&&opt.test,L=msState.level,T=msState.type;
   return cvsTrackerData.filter(d=>(!b||d.branch===b)&&(!o||d.office===o)&&(!s||d.mainStaff===s)&&(!L.length||L.includes(d.storeLevel))&&(!T.length||T.includes(d.type))&&(!t||t(d)));
 }
-function detail(d){
-  const p=[];
-  if(d.history)p.push(topMonths.slice().reverse().map(m=>parseInt(m.slice(4),10)+'月'+(d.history[m]||'－')).join(' '));
-  else if(d.counts){p.push('到訪 '+(d.counts['訪']||0)+' 天');Object.keys(d.counts).forEach(k=>{if(k!=='訪'&&d.counts[k])p.push(k+' '+d.counts[k])})}
-  if(d.lastVisitDate)p.push('最後 '+d.lastVisitDate+(d.lastVisitStaff&&d.lastVisitStaff!==d.mainStaff?' '+d.lastVisitStaff:''));
-  return p.join('｜');
+/* 店家清單一列：店名＋等級／型態｜代碼／每個項目「已做 N／應 M 次・還差 K 次」／最後到訪
+   應做次數用儀表板同一支 getGanttVisitDef（進度總覽也用它），不另寫門檻；只列這家店適用的項目（該項已達或未達的才算適用）。
+   CVS 不是次數門檻：每月要查核 1 次、近 3 個月有 2 個月沒查就未達，所以列近 3 個月〇▲✕，再補本月還差幾次。 */
+const okSpan=(t,ok)=>'<span class="'+(ok?'ok':'no')+'">'+esc(t)+'</span>';
+function rowHtml(d,ch){
+  const lines=[];
+  if(ch==='cvs'){
+    const cur=topMonths[0],st=d.history&&d.history[cur];
+    lines.push(esc(topMonths.slice().reverse().map(m=>parseInt(m.slice(4),10)+'月'+(d.history[m]||'－')).join(' ')));
+    if(st&&st!=='-')lines.push(st==='〇'?okSpan('本月查核 已做／應 1 次 ✓',true):okSpan('本月查核 已做 0／應 1 次・還差 1 次',false));
+  }else{
+    (getAllAchievementMetrics(ch).pairs||[]).forEach(p=>{
+      if(!(p.doneTest(d)||p.undoneTest(d)))return;
+      const vd=getGanttVisitDef(ch,p);if(!vd)return;
+      const need=vd.th(d),have=vd.metric(d.counts||{});if(need==null)return;
+      lines.push(have>=need?okSpan(p.label+' 已做 '+have+'／應 '+need+' 次 ✓',true):okSpan(p.label+' 已做 '+have+'／應 '+need+' 次・還差 '+(need-have)+' 次',false));
+    });
+    if(!lines.length&&d.counts)lines.push(esc('到訪 '+(d.counts['訪']||0)+' 天'));
+  }
+  if(d.lastVisitDate)lines.push(esc('最後 '+d.lastVisitDate+(d.lastVisitStaff&&d.lastVisitStaff!==d.mainStaff?' '+d.lastVisitStaff:'')));
+  else lines.push(esc('本期沒有到訪紀錄'));
+  return '<div class="ws-r"><div class="ws-t"><span class="ws-n">'+esc(d.cleanedName||d.name||d.code)+'</span>'+(d.storeLevel?'<span class="ws-lv">'+esc(d.storeLevel)+'</span>':'')+'</div>'
+    +'<div class="ws-m">'+esc([d.type,d.code].filter(Boolean).join('｜'))+'</div>'
+    +lines.map(x=>'<div class="ws-d">'+x+'</div>').join('')+'</div>';
 }
 function closeSheet(){const s=$('war-sheet');if(s)s.remove()}
 function openSheet(q){
@@ -14606,7 +14629,7 @@ function openSheet(q){
     let html='',cur=null;
     rows.forEach(r=>{
       if(group&&r.mainStaff!==cur){cur=r.mainStaff;html+='<div class="ws-g">'+esc(cur||'（未指定）')+'・'+cnt[cur]+' 家</div>'}
-      html+='<div class="ws-r"><div class="ws-n">'+esc(r.cleanedName||r.name||r.code)+'</div><div class="ws-d">'+esc(detail(r))+'</div></div>';
+      html+=rowHtml(r,q.ch);
     });
     list.innerHTML=html;
   },30);
