@@ -3845,7 +3845,7 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
 /* v500 分配列＋右側清單收合 */
 </style>
 <style id="war-only">
-.ch-group:not(.cg-exec),#btn-upd-check,#btn-upd-check-setup{display:none!important}
+.ch-group:not(.cg-exec),#btn-upd-check,#btn-upd-check-setup,[onclick^="svExportOpen("],[onclick^="svOpenExportDialog("]{display:none!important}
 </style>
 </head>
 <body>
@@ -5481,22 +5481,327 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
     function leaveShortType() { (window.__warStubHits || (window.__warStubHits = {}))["leaveShortType"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function leaveRebuildIndex() { (window.__warStubHits || (window.__warStubHits = {}))["leaveRebuildIndex"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function processLeaveFiles() { (window.__warStubHits || (window.__warStubHits = {}))["processLeaveFiles"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    // @@模組：入口：資料下載連結產生器
+    /* ============================================================
+       🔗 入口畫面資料下載連結產生器（工作管理／客戶資料／打卡異常，v156 新增）
+       使用者需求：拖曳匯入畫面列出的三種來源檔，原本只是純文字說明，改成可點擊連結，點了跳出
+       視窗讓使用者選日期區間（工作管理／打卡異常）或選通路（客戶資料），組好網址後直接開
+       新分頁下載，不用自己進系統手動篩選再匯出。三個範本網址（含所有固定不變的參數）由使用
+       者提供；之後系統改版若下載連結格式或參數跟著變，直接改這裡的 SV_DL_* 常數即可，不影響
+       其他任何功能（純新增，不牽動既有匯入/解析邏輯）。
+       ============================================================ */
+    // 工作管理：daterange 參數要做 URL encode（含空白與 ~），前後段落固定不變。
+    const SV_DL_TASK_URL_PREFIX = 'https://ttl.unidyna.com/ubmsys_task/lists?taskExport=1&task_is_review=&dept_id=&user_id=&task_tag_id=&project_id=&mission_id=&task_is_success=&ch_id=&ch_store_id=&cust_id=&period=0&interval_type=1&task_title=&task_matter_id=&ch_store_area=&area_id=&task_daterange=';
     const SV_DL_TASK_URL_SUFFIX = '&title=batch_delete,period_work_date,department,salesman,accompany_supervisor,read_status,executive_task,task_proccess,channel,channel_store_code,channel_store,customer_name,channel_store_address,customer_lvl,created_date,status,create_user,checkin_time,mobile_fake_gps,mobile_root,task_finish_date,task_note,task_id,management,';
 
     // 打卡異常：跟工作管理不同，除了 date_daterange 外，還要另外帶未編碼的 str_date／end_date
     // 兩個獨立參數（同一組日期，格式為 YYYY-MM-DD，三者必須一致，否則系統篩選結果會對不上）。
-    function svAutoDlOn() { (window.__warStubHits || (window.__warStubHits = {}))["svAutoDlOn"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    const SV_DL_CHECKIN_URL_PREFIX = 'https://ttl.unidyna.com/ubmsys_checkin_error/lists/1?&ch_id=&ch_store_id=&dept_id=&user_id=&date_daterange=';
+    const SV_DL_CHECKIN_URL_MID = '&str_km=&end_km=&group_id=&filter=2&channel_store_category_ids=&store_area_id=&user_area_id=&task_chk_type=&str_date=';
+
+    // 客戶資料：不帶日期，改帶可複選的 channel_store_category_ids[]（可重複出現多次）。
+    const SV_DL_CUSTOMER_URL_PREFIX = 'https://ttl.unidyna.com/ubmsys_customer/export/?ch_id=&ch_store_id=&store_area_id=&dept_id=&group_id=&user_id=&user_area_id=&filter=2';
+    const SV_DL_CUSTOMER_URL_SUFFIX = '&create_daterange=&edit_daterange=&keyword=&hide_cols=bin_code%2Ccust_dept_name%2Ccust_job_name%2Ccust_nickname%2Ccust_ext%2Ccust_email%2Ccust_birth%2Ccust_hobby%2Ccust_lineID%2Ccust_wechatID%2Ccreated_user%2Ccust_edited_date%2Cedited_user%2Ccustomer_last_edited_from';   // v602 hide_cols 照網站匯出按鈕帶的（使用者 2026-12-03 從下載紀錄貼來）：不下載客戶個人聯絡資料（部門、職稱、暱稱、分機、信箱、生日、嗜好、LINE、微信）等儀表板用不到的欄位
+
+    // 通路類別（channel_store_category_ids）——id／名稱取自系統原生下拉選單；defaultChecked
+    // 對照使用者提供的參考下載網址原本帶的類別（不含 5 室內外點）。之後系統若新增/調整類別，
+    // 改這份清單即可，視窗的勾選項會自動跟著變。
+    const SV_DL_CUSTOMER_CATEGORIES = [
+        { id: 2, label: '傳統通路', defaultChecked: true },
+        { id: 3, label: '即飲通路', defaultChecked: true },
+        { id: 5, label: '室內外點', defaultChecked: false },
+        { id: 6, label: '菸酒專', defaultChecked: true },
+        { id: 7, label: 'CVS通路', defaultChecked: true },
+        { id: 8, label: '連鎖超市通路', defaultChecked: true },
+        { id: 9, label: '量販通路', defaultChecked: true },
+        { id: 10, label: '其他類別', defaultChecked: true },
+    ];
+
+    let svDlCurrentKind = null; // 'task'｜'checkin'——記住日期視窗目前是哪一顆連結開的，供確認時組對應網址
+
+        function svDlFmtDate(d) { return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; }
+    // offset：0=本月，-1=上月。回傳 [當月第一天, 當月最後一天]（用「下個月第 0 天」取得月底，
+    // 不必另外判斷大小月／閏年）。
+    // v601：三種下載網址只有一支在組（單項視窗、預設連結、三個一起下載共用）
+    function svDlUrl(kind, start, end, cats) {
+        const rp = encodeURIComponent(`${start} ~ ${end}`);
+        if (kind === 'task') return `${SV_DL_TASK_URL_PREFIX}${rp}${SV_DL_TASK_URL_SUFFIX}`;
+        if (kind === 'checkin') return `${SV_DL_CHECKIN_URL_PREFIX}${rp}${SV_DL_CHECKIN_URL_MID}${start}&end_date=${end}`;
+        const ids = cats || SV_DL_CUSTOMER_CATEGORIES.filter(c => c.defaultChecked).map(c => c.id);
+        return `${SV_DL_CUSTOMER_URL_PREFIX}${ids.map(id => `&channel_store_category_ids%5B%5D=${id}`).join('')}${SV_DL_CUSTOMER_URL_SUFFIX}`;
+    }
+    // v601（使用者 2026-12-03）：三個必要檔案一起下載。區間＝按鈕旁選的本月／上月（記住，sv-dl-mon），客戶資料用預設通路。
+    //   瀏覽器一次點擊通常只放行一個新分頁，其他會被擋：擋到就在按鈕下面寫怎麼「允許彈出視窗」（不跳視窗），允許後再按一次就三個都會下載
+    function svDlAll() {
+        if (svAutoDlOn()) return svAutoDl();   // v603 裝了「儀表板自動下載」外掛：一鍵下載＋存進月份資料夾＋換舊檔＋讀取
+        const off = svDlMon(), [a, b] = svDlMonthRange(off);
+        const urls = [svDlUrl('task', a, b), svDlUrl('customer'), svDlUrl('checkin', a, b)];
+        let blocked = 0; urls.forEach(u => { let w = null; try { w = window.open(u, '_blank'); } catch (e) { w = null; } if (!w) blocked++; });
+        svDlNote(blocked ? `瀏覽器擋了 ${blocked} 個下載：請點網址列最右邊的 🚫 圖示，選「一律允許彈出式視窗」，再按一次「下載」` : `已開始下載 3 個檔案；下載好放進 ${svDlYm(off)} 資料夾，再按「📂 讀」`, !!blocked);
+        log('APP', `三個一起下載：${a}～${b}，被擋 ${blocked} 個`);
+    }
+    /* v603（使用者 2026-12-03：有的主管連下載、放進資料夾都嫌麻煩；外掛要跟「我的問卷匯出」分開）：
+       裝了「儀表板自動下載」外掛（外掛的 content.js 在 <html> 標 data-svdl）時，右邊按鈕＝自動下載再讀：
+       ①記住的資料夾要能寫（沒記住就先選，用 readwrite；瀏覽器問一次「允許編輯」）②外掛用使用者已登入的業務王系統抓三個檔
+       （svdl-req／svdl-res postMessage，網址仍由 svDlUrl 組）③全部抓到才動資料夾：存進「記住的資料夾\YYYYMM」
+       （沒有就建），同一個月份資料夾裡檔名含同一種（工作管理／客戶資料／打卡異常）的 csv／xlsx／xls 舊檔刪掉，別種檔案、別的月份不碰
+       ④接著照最新 N 個月讀（svYmGo）。沒登入：外掛回 login，按鈕下面寫先登入。沒裝外掛：開三個分頁下載，使用者自己放進月份資料夾。 */
+    // v604：有外掛時一律下載「本月」（本月／上月切換只給沒裝外掛手動下載用）。月初自動補上個月：上個月資料夾裡最新的「工作管理」「打卡異常」
+    //   若是在那個月結束前存的＝還不完整，這次一起重抓（各種分開判斷；客戶資料不補，使用者指定）；上個月資料夾沒有那種檔就不補（使用者 2026-12-03 再確認：只補上個月）。
+    // v605（使用者 2026-12-03 同意）：「幾個月」只是選項；「📂 讀」（只讀現有的檔）與右邊「下載」是兩顆一樣大的按鈕，按鈕上寫這次會做什麼（svAutoDlUi 是整個入口唯一的重畫）。
+    //   已允許讀資料夾時按鈕寫出實際月份、「現有：…（幾號幾點存的）」；還沒允許就寫「最新 N 個月」。下載中其他控制鎖住、可取消（取消＝不存檔，資料夾不變）。
+    //   存檔順序改成新檔全部寫好才刪同月同種舊檔（v604 先刪後寫，寫到一半出錯會新舊都沒有）；抓回 0 位元組當失敗、不覆蓋；寫入出錯把這次新建的檔收掉，舊檔原樣留著。
+    function svAutoDlOn() { return document.documentElement.hasAttribute('data-svdl'); }
+    const SV_AUTODL_LATEST = 'v2';   // 目前外掛最新版（外掛改版時這裡跟著改）；外掛在 <html data-svdl> 回報的版號比它舊，入口就黃底提醒換新版
+    function svVerCmp(a, b) { const p = s => (String(s).match(/\d+/g) || []).map(Number), x = p(a), y = p(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; }   // 照數字比：v1 < v2 < v10
+    const SV_AUTODL_FILL = [['工作管理', 'task'], ['打卡異常', 'checkin']];
+    function svYmShift(ym, d) { const y = +ym.slice(0, 4), m = +ym.slice(4) - 1 + d, dt = new Date(y, m, 1); return dt.getFullYear() + String(dt.getMonth() + 1).padStart(2, '0'); }
+    // 按鈕上的「讀幾月～幾月」：arr＝實際會讀的月份（已知時）；不知道（還沒允許讀資料夾）就寫「最新 N 個月」
+    function svReadRangeTxt(arr, n) {
+        if (!n) return '讀全部月份';
+        if (!arr || !arr.length) return `讀最新 ${n} 個月`;
+        const s = arr[0], e = arr[arr.length - 1], mo = x => +x.slice(4) + ' 月';
+        if (arr.length === 1) return '讀 ' + mo(e);
+        if (svYmShift(s, arr.length - 1) !== e) return arr.length <= 3 ? `讀 ${arr.map(x => +x.slice(4)).join('、')} 月` : `讀最新 ${arr.length} 個月`;   // 月份不連續
+        return s.slice(0, 4) === e.slice(0, 4) ? `讀 ${+s.slice(4)}～${mo(e)}` : arr.length <= 12 ? `讀 ${mo(s)}～${mo(e)}` : `讀 ${s.slice(0, 4)}/${+s.slice(4)}～${e.slice(0, 4)}/${+e.slice(4)}`;
+    }
+    // 上個月資料夾哪幾種要補（回傳 ['工作管理', ...]）；讀不到資料夾＝不補
+    async function svPrevStale(h, prevYm, monthStart) {
+        let d; try { d = await h.getDirectoryHandle(prevYm); } catch (e) { return []; }
+        const last = {};
+        for await (const [n, e] of d.entries()) {
+            if (e.kind !== 'file' || n.startsWith('~$') || !/\.(csv|xlsx|xls)$/i.test(n)) continue;
+            for (const [lb] of SV_AUTODL_FILL) if (n.includes(lb)) { const f = await e.getFile(); last[lb] = Math.max(last[lb] || 0, f.lastModified); }
+        }
+        return SV_AUTODL_FILL.map(x => x[0]).filter(lb => last[lb] && last[lb] < monthStart);
+    }
+    let svAutoDlUiSeq = 0, svEntYmShown = '';
     let svAutoDlBusy = false, svAutoDlCancel = null;
-    function svAutoDlUi() { (window.__warStubHits || (window.__warStubHits = {}))["svAutoDlUi"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svDlNote() { (window.__warStubHits || (window.__warStubHits = {}))["svDlNote"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svOpenDownloadDateModal() { (window.__warStubHits || (window.__warStubHits = {}))["svOpenDownloadDateModal"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svCloseDownloadDateModal() { (window.__warStubHits || (window.__warStubHits = {}))["svCloseDownloadDateModal"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svDlQuickRange() { (window.__warStubHits || (window.__warStubHits = {}))["svDlQuickRange"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svConfirmDownloadDate() { (window.__warStubHits || (window.__warStubHits = {}))["svConfirmDownloadDate"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svOpenCustomerDownloadModal() { (window.__warStubHits || (window.__warStubHits = {}))["svOpenCustomerDownloadModal"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svCloseCustomerDownloadModal() { (window.__warStubHits || (window.__warStubHits = {}))["svCloseCustomerDownloadModal"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svConfirmCustomerDownload() { (window.__warStubHits || (window.__warStubHits = {}))["svConfirmCustomerDownload"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function svDlSetDefaultLinkHrefs() { (window.__warStubHits || (window.__warStubHits = {}))["svDlSetDefaultLinkHrefs"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    async function svAutoDlUi() {
+        if (svAutoDlBusy) return;   // 下載中按鈕顯示進度，收尾時會再畫
+        const on = svAutoDlOn(), n = svYmN(), ym = svDlYm(0), prev = svYmShift(ym, -1), seq = ++svAutoDlUiSeq, mo = x => +x.slice(4) + ' 月';
+        const rdBtn = document.getElementById('sv-read-btn'), dlBtn = document.getElementById('sv-dl-all-btn'), monRow = document.getElementById('sv-dl-mon-row'), have = document.getElementById('sv-dir-have');
+        svEntYmShown = ym;
+        if (monRow) monRow.style.display = on ? 'none' : '';   // 它有自己的 display，hidden 蓋不掉
+        { const ad = document.getElementById('sv-autodl-ad'), cur = document.documentElement.getAttribute('data-svdl') || '', old = on && svVerCmp(cur, SV_AUTODL_LATEST) < 0;   // 外掛那一行永遠看得到
+            const lk = t => `<a href="儀表板自動下載外掛.zip" download title="解壓縮 → chrome://extensions 開「開發人員模式」→「載入未封裝項目」選資料夾 → 回來按 F5">⬇ ${t}</a>`;
+            if (ad) { ad.classList.toggle('warn', old);
+                ad.innerHTML = !on ? '選配：裝外掛，綠色按鈕可自動下載並讀入　' + lk('下載外掛') : old ? `自動下載外掛有新版 ${SV_AUTODL_LATEST}：${lk('下載')}，解壓縮蓋掉舊資料夾，在 chrome://extensions 按 ↻` : `自動下載外掛 ${esc(cur)} ✓　${lk('重新下載')}`; } }
+        svDlMonMark();
+        let h = null, sc = null, fill = [];
+        if (SV_DIR_OK) try {   // 已經允許過才看得到資料夾內容（不跳詢問）；看不到就按下去時再判斷
+            h = await svDirGet();
+            if (h && await h.queryPermission({ mode: 'read' }) === 'granted') {
+                try { sc = await svDirScan(h); svDirGone = false; } catch (e) { svDirGone = true; }
+                if (sc) { const [a] = svDlMonthRange(0); fill = await svPrevStale(h, prev, new Date(a + 'T00:00:00').getTime()); }
+            }
+        } catch (e) {}
+        if (seq !== svAutoDlUiSeq || svAutoDlBusy) return;
+        svDirLine(h);
+        const L = sc ? sc.list : null, gone = !!(h && svDirGone);
+        if (have) { let s = '';
+            if (L && L.length) { const d = sc.saved ? new Date(sc.saved) : null, last = L[L.length - 1];
+                s = '現有：' + (L.length <= 3 ? L.slice(0, -1).map(x => mo(x) + '、').join('') : `${L.length} 個月，最新 `)
+                    + `<b>${mo(last)}${d ? `（${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 存的${last === prev && fill.length ? '，還不是整月' : ''}）` : ''}</b>`; }
+            else if (L) s = '現有：還沒有月份資料夾';
+            have.innerHTML = s; }
+        const setBtn = (b, t, d, off) => { if (!b) return; b.querySelector('.t').textContent = t; b.querySelector('.d').textContent = d; b.disabled = !!off; b.classList.remove('busy'); };
+        const pick = !SV_DIR_OK || !h;
+        setBtn(rdBtn, '📂 ' + (pick ? '選資料夾，' : '') + svReadRangeTxt(L && L.length ? (n ? L.slice(-n) : L) : null, n), '讀資料夾現有的檔，不下載', gone);
+        if (!on) { const o = svDlMon(), dy = svDlYm(o);
+            setBtn(dlBtn, `⬇ 下載 ${mo(dy)}的三個檔`, `下載好 → 自己放進 ${dy} 資料夾 → 再按「📂 讀」`, false); return; }
+        const after = L ? [...new Set(L.concat(ym))].sort() : null, jobs = 3 + fill.length;
+        const rd = n === 1 ? '讀 ' + mo(ym) : svReadRangeTxt(after ? (n ? after.slice(-n) : after) : null, n);
+        setBtn(dlBtn, (fill.length ? `⚡ 補 ${mo(prev)}＋下載 ${mo(ym)}，再` : `⚡ 下載 ${mo(ym)}，再`) + rd,
+            (fill.length ? `補 ${mo(prev)}${fill.join('、')}；客戶資料不動` : `從業務王系統抓今天的 ${mo(ym)}，換掉舊檔`) + `（約 ${jobs % 2 ? Math.floor(jobs / 2) + ' 分半' : jobs / 2 + ' 分鐘'}）`, gone);
+    }
+    function svAutoDlFetch(url) {
+        return new Promise(res => {
+            const id = 'd' + Date.now() + Math.random().toString(36).slice(2);
+            const t = setTimeout(() => { window.removeEventListener('message', on); res({ ok: false, err: 'timeout' }); }, 300000);
+            function on(e) { const d = e.data; if (e.source !== window || !d || d.type !== 'svdl-res' || d.id !== id) return; clearTimeout(t); window.removeEventListener('message', on); res(d); }
+            window.addEventListener('message', on);
+            window.postMessage({ type: 'svdl-req', id, url }, '*');
+        });
+    }
+    function svDlNote(html, warn) { const m = document.getElementById('sv-dl-all-msg'); if (m) { m.innerHTML = html; m.classList.toggle('warn', !!warn); } }
+    // 下載中：月份數、讀、換資料夾都鎖住，右邊按鈕變進度
+    function svEntBusy(on) { const main = document.getElementById('sv-ent-main'); if (!main) return; main.classList.toggle('busy', on);
+        main.querySelectorAll('.sv-ym-b, #sv-read-btn, #sv-dl-all-btn, .sv-dir-line button, #sv-dl-mon button').forEach(b => { b.disabled = on; });
+        const dl = document.getElementById('sv-dl-all-btn'), rd = document.getElementById('sv-read-btn'); if (dl) dl.classList.toggle('busy', on); if (on && rd) rd.querySelector('.d').textContent = '下載完會自動讀'; }
+    function svDlProg(t, pct) { const b = document.getElementById('sv-dl-all-btn'); if (!b) return; b.querySelector('.t').textContent = t; b.querySelector('.d').textContent = ''; b.querySelector('.sv-ent-bar i').style.width = pct + '%'; }
+    async function svAutoDl() {
+        if (svAutoDlBusy) return;
+        svAutoDlBusy = true;
+        let h = null, ok = false, writing = false;
+        try {
+            h = await svDirGet();
+            if (!h) { h = await svDirPick('readwrite'); if (!h) return; }
+            let p = 'denied';
+            try { p = await h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted') p = await h.requestPermission({ mode: 'readwrite' }); } catch (e) { p = 'denied'; }
+            if (p !== 'granted') return svDlNote(`沒有允許存檔到「${esc(h.name)}」，所以沒有動作。再按一次，跳出詢問時按「允許」`, true);
+            try { await svDirScan(h); svDirGone = false; } catch (e) { svDirGone = true; return svDlNote(''); }   // 資料夾不見了：寫在「資料夾」那一行，不白等一分半
+            const [a, b] = svDlMonthRange(0), ym = svDlYm(0), [pa, pb] = svDlMonthRange(-1), prev = svYmShift(ym, -1);
+            const fill = await svPrevStale(h, prev, new Date(a + 'T00:00:00').getTime());
+            const jobs = SV_AUTODL_FILL.filter(x => fill.includes(x[0])).map(([lb, k]) => [prev, lb, svDlUrl(k, pa, pb)])
+                .concat([[ym, '工作管理', svDlUrl('task', a, b)], [ym, '客戶資料', svDlUrl('customer')], [ym, '打卡異常', svDlUrl('checkin', a, b)]]);
+            const now = new Date(), st = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()].map((v, i) => i ? String(v).padStart(2, '0') : v).join('');
+            const cancelP = new Promise(res => { svAutoDlCancel = () => res({ cancel: true }); });
+            svEntBusy(true);
+            svDlNote('下載中，資料夾還沒有變動（檔案大，每個約半分鐘）<button type="button" id="sv-dl-cancel">取消下載</button>');
+            { const c = document.getElementById('sv-dl-cancel'); if (c) c.onclick = () => { if (svAutoDlCancel) svAutoDlCancel(); }; }
+            const got = [];
+            for (let i = 0; i < jobs.length; i++) {
+                const [fy, lb, url] = jobs[i];
+                svDlProg(`⏳ 下載中 ${i + 1}／${jobs.length}：${+fy.slice(4)} 月${lb}…`, Math.round((i + 0.5) / jobs.length * 100));
+                const r = await Promise.race([svAutoDlFetch(url), cancelP]);
+                if (r.cancel) { log('APP', '自動下載：使用者取消'); return svDlNote('已取消下載，資料夾沒有變動'); }
+                let bytes = null;
+                if (r.ok) { const bin = atob(r.b64 || ''); bytes = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k); if (!bytes.length) { r.ok = false; r.err = 'empty'; } }   // v605 抓回 0 位元組不覆蓋
+                if (!r.ok) {
+                    log('WARN', `自動下載失敗：${fy} ${lb}`, { err: r.err, status: r.status, detail: r.detail });
+                    return svDlNote(r.err === 'login'
+                        ? '業務王系統還沒登入（或登入過期），資料夾沒有變動。先 <a href="https://ttl.unidyna.com/" target="_blank" rel="noopener">登入業務王系統 ↗</a>，回來再按一次「下載」'
+                        : r.err === 'ext' ? '外掛剛更新過，資料夾沒有變動：按 F5 重新整理這一頁，再按一次「下載」'
+                        : `${+fy.slice(4)} 月${lb}沒下載成功（${r.err === 'empty' ? '抓回來是空的' : esc(String(r.err || '') + (r.status ? ' ' + r.status : ''))}），資料夾沒有變動。可以再按一次「下載」，或先按「讀」用現有的`, true);
+                }
+                let name = String(r.name || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+                const ext = (name.match(/\.(xlsx|xls|csv)$/i) || [0, /csv/i.test(r.ct || '') ? 'csv' : 'xlsx'])[1];
+                if (!name.includes(lb) || !/\.(xlsx|xls|csv)$/i.test(name)) name = `${lb}${st}.${ext}`;   // 儀表板看檔名認檔：一定要含「工作管理／客戶資料／打卡異常」
+                got.push({ ym: fy, lb, name, bytes });
+            }
+            // 全部抓到才動資料夾；v605 新檔全部寫好才刪舊檔
+            svAutoDlCancel = null; writing = true;
+            svDlProg(`⏳ 存進「${h.name}」…`, 100); svDlNote('正在存檔…');
+            const made = [], plan = [];
+            try {
+                for (const fy of [...new Set(got.map(g => g.ym))]) {
+                    const dir = await h.getDirectoryHandle(fy, { create: true }), olds = [], news = got.filter(g => g.ym === fy);
+                    for await (const [n, e] of dir.entries()) if (e.kind === 'file') olds.push(n);
+                    plan.push({ dir, olds, news });
+                    for (const g of news) {
+                        const fh = await dir.getFileHandle(g.name, { create: true });
+                        if (!olds.includes(g.name)) made.push([dir, g.name]);
+                        const w = await fh.createWritable();   // 同名舊檔：寫完 close 才換掉，中途出錯舊內容還在
+                        await w.write(g.bytes); await w.close();
+                    }
+                }
+            } catch (e) {
+                for (const [dir, n] of made) { try { await dir.removeEntry(n); } catch (x) {} }   // 這次新建的收掉，回到下載前的樣子
+                log('ERROR', '自動下載存檔出錯', String(e && e.message || e));
+                return svDlNote(`存檔沒成功（${esc(String(e && e.message || e))}），舊檔都還在。檔案如果正在 Excel 開著，關掉再按一次「下載」`, true);
+            }
+            let removed = 0; const stuck = [];
+            for (const { dir, olds, news } of plan) for (const n of olds) {
+                if (n.startsWith('~$') || !/\.(csv|xlsx|xls)$/i.test(n) || news.some(g => g.name === n) || !news.some(g => n.includes(g.lb))) continue;
+                try { await dir.removeEntry(n); removed++; } catch (e) { stuck.push(n); }
+            }
+            log('IMPORT', `自動下載：${got.map(g => g.ym + '\\' + g.name).join('、')}；換掉舊檔 ${removed} 個${stuck.length ? '；刪不掉 ' + stuck.join('、') : ''}`);
+            if (stuck.length) return svDlNote(`新檔已存好，但舊檔「${esc(stuck.join('、'))}」刪不掉（可能正在 Excel 開著）：關掉後再按一次「下載」`, true);
+            svDlNote(`✓ ${fill.length ? `補齊 ${+prev.slice(4)} 月${fill.join('、')}，` : ''}${+ym.slice(4)} 月三個檔已存進「${esc(h.name)}\\${ym}」${removed ? `，換掉舊檔 ${removed} 個` : ''}；接著讀取`);
+            ok = true;
+        } catch (e) {
+            log('ERROR', '自動下載出錯', String(e && e.message || e));
+            svDlNote(`自動下載出錯（${esc(String(e && e.message || e))}）${writing ? '' : '，資料夾沒有變動'}。再按一次「下載」`, true);
+        } finally { svAutoDlBusy = false; svAutoDlCancel = null; svEntBusy(false); await svAutoDlUi(); }
+        if (ok) svYmGo();
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) svAutoDlUi(); });   // v604 網頁開著過夜：回到這頁時月份重算
+    setInterval(() => { if (svEntYmShown && svDlYm(0) !== svEntYmShown) svAutoDlUi(); }, 60000);   // v605 開著沒離開也會跨月：每分鐘看一次，月份變了才重畫
+    document.addEventListener('DOMContentLoaded', () => { const b = document.getElementById('sv-dl-all-btn'); if (b) b.onclick = () => svDlAll(); svAutoDlUi(); });
+    window.addEventListener('svdl-ready', () => { if (document.readyState !== 'loading') svAutoDlUi(); });
+    const SV_DL_MON_LS = 'sv-dl-mon';
+    function svDlMon() { try { return localStorage.getItem(SV_DL_MON_LS) === '-1' ? -1 : 0; } catch (e) { return 0; } }
+    function svDlYm(o) { const [a] = svDlMonthRange(o); return a.slice(0, 4) + a.slice(5, 7); }
+    function svDlMonMark() { const o = svDlMon(); document.querySelectorAll('#sv-dl-mon [data-mon]').forEach(b => { b.classList.toggle('on', +b.dataset.mon === o); b.textContent = (+b.dataset.mon ? '上月 ' : '本月 ') + +svDlYm(+b.dataset.mon).slice(4) + ' 月'; }); }
+    document.addEventListener('DOMContentLoaded', () => { document.querySelectorAll('#sv-dl-mon [data-mon]').forEach(b => b.onclick = () => { try { localStorage.setItem(SV_DL_MON_LS, b.dataset.mon); } catch (x) {} svAutoDlUi(); }); });
+    function svDlMonthRange(offset) {
+        const now = new Date();
+        const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+        const last = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
+        return [svDlFmtDate(first), svDlFmtDate(last)];
+    }
+
+    // 開啟「工作管理」／「打卡異常」共用的日期區間視窗；kind 決定標題文字，也決定確認時走哪一種組網址規則。
+    function svOpenDownloadDateModal(kind) {
+        svDlCurrentKind = kind;
+        document.getElementById('sv-dl-date-title').textContent = kind === 'task' ? '📋 工作管理 — 選擇下載區間' : '🚨 打卡異常 — 選擇下載區間';
+        const [defStart, defEnd] = svDlMonthRange(0);
+        document.getElementById('sv-dl-date-start').value = defStart;
+        document.getElementById('sv-dl-date-end').value = defEnd;
+        document.getElementById('sv-dl-date-dialog').showModal();
+    }
+    function svCloseDownloadDateModal() {
+        document.getElementById('sv-dl-date-dialog').close();
+    }
+    function svDlQuickRange(offset) {
+        const [s, e] = svDlMonthRange(offset);
+        document.getElementById('sv-dl-date-start').value = s;
+        document.getElementById('sv-dl-date-end').value = e;
+    }
+    function svConfirmDownloadDate() {
+        const start = document.getElementById('sv-dl-date-start').value;
+        const end = document.getElementById('sv-dl-date-end').value;
+        if (!start || !end) { alert('請選擇完整的起訖日期'); return; }
+        if (start > end) { alert('起始日期不能晚於結束日期'); return; }
+        window.open(svDlUrl(svDlCurrentKind, start, end), '_blank');   // v601 共用 svDlUrl
+        svCloseDownloadDateModal();
+    }
+
+    // 開啟「客戶資料」通路類別視窗（複選，勾選項每次重新渲染，確保清單跟 SV_DL_CUSTOMER_CATEGORIES 同步）。
+    function svOpenCustomerDownloadModal() {
+        document.getElementById('sv-dl-customer-cat-list').innerHTML = SV_DL_CUSTOMER_CATEGORIES.map(c =>
+            `<label><input type="checkbox" value="${c.id}" ${c.defaultChecked ? 'checked' : ''}> ${esc(c.label)}</label>`
+        ).join('');
+        document.getElementById('sv-dl-customer-dialog').showModal();
+    }
+    function svCloseCustomerDownloadModal() {
+        document.getElementById('sv-dl-customer-dialog').close();
+    }
+    function svConfirmCustomerDownload() {
+        const checked = Array.from(document.querySelectorAll('#sv-dl-customer-cat-list input:checked')).map(el => el.value);
+        if (!checked.length) { alert('請至少勾選一個通路類別'); return; }
+        window.open(svDlUrl('customer', '', '', checked), '_blank');   // v601 共用 svDlUrl
+        svCloseCustomerDownloadModal();
+    }
+
+    // v161：補上先前版本註解裡提到、但實際從未寫進程式碼的保底機制——把三顆連結的 href
+    // 從無意義的 "#" 換成「真的能用的 https:// 網址」（預設本月區間／預設通路，跟視窗開啟時
+    // 的預設值一致）。這樣就算使用者環境裡 onclick 因任何原因（瀏覽器安全性設定、防毒/資安軟體
+    // 攔截本機 file:// 頁面的行內 JavaScript 等）沒有執行到 return false，瀏覽器退回原生超連結
+    // 行為時，也會直接開新分頁下載「本月」資料，而不是像先前那樣退回 href="#"，被 Chrome 判定
+    // 為「對 file:// 開新分頁做同源以外的不安全嘗試」而擋下、在主控台丟出
+    // 「Unsafe attempt to load URL file:///... 'file:' URLs are treated as unique security origins.」
+    // 這類錯誤（本質上等於整個連結完全沒反應）。
+    function svDlSetDefaultLinkHrefs() {
+        try {
+            const [defStart, defEnd] = svDlMonthRange(0);
+            const set = (id, u) => { const el = document.getElementById(id); if (el) el.href = u; };   // v601 共用 svDlUrl
+            set('sv-dl-link-task', svDlUrl('task', defStart, defEnd)); set('sv-dl-link-checkin', svDlUrl('checkin', defStart, defEnd)); set('sv-dl-link-customer', svDlUrl('customer'));
+        } catch (e) {
+            // 保底機制本身出錯也不該擋到主流程（拖曳匯入等），靜默失敗即可，連結退回原本的 "#"。
+            console.warn('svDlSetDefaultLinkHrefs 設定預設下載連結失敗：', e);
+        }
+    }
+    // v163：使用者實測發現主控台還出現「Uncaught (in promise) Error: A listener indicated an
+    // asynchronous response...」——這是瀏覽器擴充套件（例如防毒/資安擴充套件的 content script）
+    // 常見的錯誤特徵，不是本頁自己的程式碼丟出來的，但無法排除它是否連帶讓本頁後段（例如
+    // restoreFromSnapshot() 或其他模組的最外層程式碼）中途拋出例外、導致原本寫在檔案最後一個
+    // 模組（另存靜態HTML：快照還原）的 svDlSetDefaultLinkHrefs() 呼叫（原 v161 寫法）沒機會
+    // 執行到（最外層程式碼逐行執行，任何一行未被 try/catch 包住的例外都會讓其後的最外層
+    // 呼叫被跳過，但不影響 function 宣告的提升）。改成：函式一定義完（本模組內）立刻呼叫，
+    // 執行時機不依賴其他模組是否出錯；因此「入口：資料下載連結產生器」模組必須排在
+    // 所有可能丟例外的最外層程式碼之前（見手冊 E48 搬移規則）。原本留在 restoreFromSnapshot()
+    // 之後的呼叫已移除，避免重複呼叫（此函式冪等，但沒必要留兩處）。
+    svDlSetDefaultLinkHrefs();
+    /* ============================================================
+       🔗 入口畫面資料下載連結產生器 結束
+       ============================================================ */
+
+    // ============================================================================================
+    // 全聯18天推廣進度 —— PQ → JS 轉換管線：逐條對應 4 條 Power Query M 程式碼，每個函式對應一條查詢。
+    // ============================================================================================
+
     // @@模組：主畫面（五通路）：月份／通路切換／計算／篩選／渲染
     // 傳入「目前查看月份」與「該通路實際出現過的月份清單（新到舊）」，回傳往前推的 3 個「實際有資料」的月份視窗
     // 例：資料月份有 202607/202606/202605/202604，選 202606 時視窗＝[202606,202605,202604]
@@ -8097,6 +8402,7 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
     function celiRenderTimeChips() { (window.__warStubHits || (window.__warStubHits = {}))["celiRenderTimeChips"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function celiRenderOrgChips() { (window.__warStubHits || (window.__warStubHits = {}))["celiRenderOrgChips"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function celiSetHierChip() { (window.__warStubHits || (window.__warStubHits = {}))["celiSetHierChip"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    function closeCeliView() { (window.__warStubHits || (window.__warStubHits = {}))["closeCeliView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function openCeliView() { (window.__warStubHits || (window.__warStubHits = {}))["openCeliView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     let celiLastFiltered = []; // 目前畫面上篩選結果的完整清單（給「匯出 Excel」用，避免匯出到只顯示的前3000筆）
     // 比照 tradRankDimension／tradRankSortMode，全聯18天的「成長／衰退排行」
@@ -10619,6 +10925,7 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
        ============================================================ */
 
     function openTradView() { (window.__warStubHits || (window.__warStubHits = {}))["openTradView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    function closeTradView() { (window.__warStubHits || (window.__warStubHits = {}))["closeTradView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     let tradFilter = { 年份: [], 月份: [], 季度: [], 營業處: [], 營業所: [], 主要訪員: [], keyword: '' };
     let tradFilterOptionsCache = { 年份: [], 季度: [], 月份: [], 營業處: [], 營業所: [], 主要訪員: [] };
     let tradRankSortMode = 'value'; // v324：成長／衰退榜預設依金額（看誰影響整體最大）；'value'｜'pct'
@@ -10700,7 +11007,34 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
     function openStaffView() { (window.__warStubHits || (window.__warStubHits = {}))["openStaffView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svGlobalSelectStaff() { (window.__warStubHits || (window.__warStubHits = {}))["svGlobalSelectStaff"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function ovStaffNameHtml() { (window.__warStubHits || (window.__warStubHits = {}))["ovStaffNameHtml"] = 1; }   // 訪頻追追追瘦身：原功能已刪
-    function ensureMainDashboardVisible() { (window.__warStubHits || (window.__warStubHits = {}))["ensureMainDashboardVisible"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    function ensureMainDashboardVisible() {
+        if (!document.getElementById('page-view').classList.contains('hidden')) {
+            svDropPageView();
+            showPanel('main-container');
+        }
+        if (!document.getElementById('staff-view').classList.contains('hidden')) {
+            closeStaffView();
+        }
+        if (!document.getElementById('celi-view').classList.contains('hidden')) {
+            closeCeliView();
+        }
+        if (!document.getElementById('trad-view').classList.contains('hidden')) {
+            closeTradView();
+        }
+        // 🐛 v193 修正：第五個同層全頁畫面「📄 訪員報表」（#staff-report-view，走
+        // svShowReportView() 獨立開關）原本沒被這個共用函式管到，導致在報表畫面點 header 通路
+        // 頁籤時，這裡以為「已經在主畫面」（因為 staff/celi/trad 三者確實都是 hidden）就什麼都
+        // 不做，report 畫面留在原地跟即將顯示的主畫面疊在一起。這裡直接隱藏即可（不像上面三個
+        // 有自己的 close*View() 要跑 populateChannelToggle 等收尾，report 畫面收尾邏輯見
+        // svCloseStaffReportView()，這裡呼叫端本來就會在隱藏後自行 showPanel('main-container')
+        // 並呼叫 populateChannelToggle()，不需要重複）。
+        if (!document.getElementById('staff-report-view').classList.contains('hidden')) {
+            hidePanel('staff-report-view');
+        }
+    }
+
+    // 關閉業務員日誌畫面，回到主畫面
+    function closeStaffView() { (window.__warStubHits || (window.__warStubHits = {}))["closeStaffView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svUnitChipOptions() { (window.__warStubHits || (window.__warStubHits = {}))["svUnitChipOptions"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svRenderUnitChips() { (window.__warStubHits || (window.__warStubHits = {}))["svRenderUnitChips"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svGetScopedRows() { (window.__warStubHits || (window.__warStubHits = {}))["svGetScopedRows"] = 1; }   // 訪頻追追追瘦身：原功能已刪
@@ -11644,6 +11978,7 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
     function svReportSyncOptions() { (window.__warStubHits || (window.__warStubHits = {}))["svReportSyncOptions"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svConfirmReportSections() { (window.__warStubHits || (window.__warStubHits = {}))["svConfirmReportSections"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svRunReport() { (window.__warStubHits || (window.__warStubHits = {}))["svRunReport"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    function svShowReportView() { (window.__warStubHits || (window.__warStubHits = {}))["svShowReportView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svCloseStaffReportView() { (window.__warStubHits || (window.__warStubHits = {}))["svCloseStaffReportView"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svPrintStaffReport() { (window.__warStubHits || (window.__warStubHits = {}))["svPrintStaffReport"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     const SV_PRINT_FIT_JS = "(function(){\n  var PAGE_W = 733, PAGE_H = 1040, MIN_Z = 0.5, st = [];\n  function groups(){\n    var g = document.querySelectorAll('.sv-batch-person');\n    if (g.length) return Array.prototype.slice.call(g);\n    var r = document.querySelector('#staff-report-view') || document.body; return [r];\n  }\n  function fit(){\n    var paper = document.querySelector('.sv-report-paper') || document.querySelector('#staff-report-view');\n    if (paper){ st.push([paper, paper.style.width, paper.style.maxWidth]); paper.style.width = PAGE_W + 'px'; paper.style.maxWidth = PAGE_W + 'px'; }\n    document.querySelectorAll('.sv-gantt-month-page .sv-gantt-wrap').forEach(function(w){ w.style.zoom = ''; });\n    groups().forEach(function(grp){\n      var push = 0, top0 = null;\n      grp.querySelectorAll('.sv-gantt-month-page').forEach(function(pg){\n        var w = pg.querySelector('.sv-gantt-wrap'); if (!w) return;\n        var gt = grp.getBoundingClientRect().top;\n        var y = pg.getBoundingClientRect().top - gt + push;\n        var pos = y % PAGE_H, rem = PAGE_H - pos;\n        var hw = w.offsetHeight, hh = pg.offsetHeight - hw, h = hw + hh;\n        if (h <= rem) return;\n        if (hh + MIN_Z * hw <= rem){ w.style.zoom = String((rem - hh) / hw); return; }\n        push += rem;\n        if (h > PAGE_H) w.style.zoom = String(Math.max(MIN_Z * 0.7, (PAGE_H - hh) / hw));\n      });\n    });\n  }\n  function undo(){\n    document.querySelectorAll('.sv-gantt-month-page .sv-gantt-wrap').forEach(function(w){ w.style.zoom = ''; });\n    st.forEach(function(x){ x[0].style.width = x[1]; x[0].style.maxWidth = x[2]; }); st = [];\n  }\n  window.addEventListener('beforeprint', fit); window.addEventListener('afterprint', undo);\n  window.addEventListener('load', function(){ if (location.hash === '#pdf') fit(); });\n})();";
