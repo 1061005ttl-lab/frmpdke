@@ -14280,7 +14280,9 @@ document.title='訪頻追追追';})();
 #war-sheet .ws-empty{padding:24px 16px;font-size:15px;color:#475569}
 #sv-import-done-badge{display:none!important}
 /* ---- 手機卡片（一個單位一張卡） ---- */
-#war-cards{display:flex;flex-direction:column;gap:10px;padding:10px 10px 24px;color:#0f172a}
+/* 卡片排成 grid：手機直拿一欄、寬一點（橫拿／平板）自動兩欄以上；全處／全所那張、說明列、路徑列橫跨整列 */
+#war-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;padding:10px 10px 24px;color:#0f172a;align-items:start}
+#war-cards>:not(.wc),#war-cards>.wc.sum{grid-column:1/-1}
 #war-cards .wc-pills{display:flex;gap:6px}
 #war-cards .wc-pills button{flex:1 1 auto;min-width:0;padding:8px 4px;font-size:14px;font-weight:700;border:1px solid #cbd5e1;border-radius:18px;background:#fff;color:#334155;white-space:nowrap;cursor:pointer}
 #war-cards .wc-pills button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
@@ -14306,8 +14308,23 @@ document.title='訪頻追追追';})();
 #war-cards .wc-track i{position:absolute;left:0;top:0;bottom:0;background:#4ade80;border-radius:6px}
 #war-cards .wc-track u{position:absolute;top:-2px;bottom:-2px;width:2px;background:#0f172a}
 #war-cards .wc-v{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
-#war-cards .wc-l:not(.wc-g){grid-template-columns:2.5em 2.3em 1fr 9.6em}
-#war-cards .wc-l:not(.wc-g) .wc-v{font-size:13px}
+/* 每行同一組欄：通路｜項目｜進度條｜已達｜未達（固定寬、靠右，數字上下對齊） */
+#war-cards .wc-l:not(.wc-g){grid-template-columns:2.5em 2.3em 1fr 4.7em 6em}
+#war-cards a.wc-u{padding-left:10px!important}
+#war-cards .wc-g{grid-template-columns:2.5em 2.3em 1fr 4.4em}
+/* 格內：「已達／未達」靠左、數字靠右、箭頭固定佔一格（0 時隱形但留位），上下一定切齊 */
+#war-cards .wc-v{display:flex;align-items:baseline;gap:4px}
+#war-cards a.wc-v{font-size:13px;padding:4px 0}
+#war-cards .wc-v span{flex:0 0 auto}
+#war-cards .wc-v b{flex:1 1 auto;text-align:right;font-variant-numeric:tabular-nums}
+#war-cards .wc-v em{flex:0 0 .6em;font-style:normal;text-align:right}
+#war-cards a.wc-d b{font-weight:400}
+#war-cards a.wc-u.zero em{visibility:hidden}
+#war-cards .wc-g .wc-v{justify-content:flex-end}
+#war-cards a.wc-d{color:#166534}
+#war-cards a.wc-u.bad{color:#b91c1c;font-weight:800}
+#war-cards a.wc-u.zero{color:#64748b}
+#war-cards .wc.sum{max-width:none}
 #war-cards .s-bad .wc-track{background:#fee2e2}
 #war-cards .wc-lag.warn{background:#d97706}
 #war-cards .wc-v a{cursor:pointer;padding:4px 2px;color:#166534}
@@ -14481,7 +14498,7 @@ function sCard(data,p,isSum,canDrill){
     r.pairs.forEach((x,i)=>{const all=x.doneCount+x.undoneCount,w=all?x.doneCount/all*100:0;
       body+='<div class="wc-l">'+(i?'<span></span>':'<a class="wc-chn" data-wj="'+q6(ch,p,null)+'" title="'+esc(ch.label)+'全部 '+r.total+' 家">'+esc(chShort(ch.key))+'</a>')
         +'<span class="wc-lab">'+(r.pairs.length>1?esc(x.label):'')+'</span><span class="wc-track"><i style="width:'+w.toFixed(1)+'%"></i></span>'
-        +'<span class="wc-v"><a data-wj="'+q6(ch,p,x.doneLabel)+'">已達 '+x.doneCount+'</a>｜<a class="'+(x.undoneCount?'bad':'zero')+'" data-wj="'+q6(ch,p,x.undoneLabel)+'">未達 '+x.undoneCount+(x.undoneCount?' ›':'')+'</a></span></div>'});
+        +'<a class="wc-v wc-d" data-wj="'+q6(ch,p,x.doneLabel)+'"><span>已達</span><b>'+x.doneCount+'</b></a><a class="wc-v wc-u '+(x.undoneCount?'bad':'zero')+'" data-wj="'+q6(ch,p,x.undoneLabel)+'"><span>未達</span><b>'+x.undoneCount+'</b><em>›</em></a></div>'});
     body+='</div>';
     (r.extras||[]).forEach(e=>{if(e.count)ex.push('<a data-wj="'+q6(ch,p,e.label)+'">'+esc(chShort(ch.key))+' '+esc(e.label)+' '+e.count+'</a>')});
   });
@@ -14512,7 +14529,7 @@ function gCard(G,chans,p,isSum,canDrill){
   chans.forEach(ch=>{const cells=(G[k]||{})[ch];if(!cells||!cells.length)return;
     h+='<div class="wc-grp">';
     cells.forEach((c,i)=>{h+='<div class="wc-l wc-g s-'+c.s+'" data-n="'+esc(k)+'" data-c="'+esc(c.id)+'">'+(i?'<span></span>':'<span class="wc-chn">'+esc(chShort(ch))+'</span>')
-      +'<span class="wc-lab">'+(cells.length>1?esc(c.label):'')+'</span><span class="wc-track"><i style="width:'+c.w+'%"></i>'+(c.x!=null&&c.s!=='done'?'<u style="left:'+c.x+'%"></u>':'')+'</span><span class="wc-v">'+esc(c.txt)+' ›</span></div>'});
+      +'<span class="wc-lab">'+(cells.length>1?esc(c.label):'')+'</span><span class="wc-track"><i style="width:'+c.w+'%"></i>'+(c.x!=null&&c.s!=='done'?'<u style="left:'+c.x+'%"></u>':'')+'</span><span class="wc-v"><b>'+esc(c.txt)+'</b><em>›</em></span></div>'});
     h+='</div>';
   });
   return h+'</div>';
