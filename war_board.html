@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
+const APP_BUILD = { war: 1, ver: 'v619', time: '2026-12-09 15:20' };
 (function () {
   function fmtTw(d) {
     try {
@@ -727,6 +727,12 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
         .sv-ent-rdcol > .sv-ent-act { flex: 1; }
         .sv-ent-dlcol .sv-ent-na { display: flex; justify-content: center; margin: 0; text-align: center; } .sv-ent-dlcol .sv-ent-na:has(> #sv-dl-mon-row[style*="none"]) { display: none; }
         @media (max-width: 720px) { .sv-ent-acts { grid-template-columns: 1fr; } }
+        /* v619 第三欄「不用檔案 ☁ 讀雲端」：比前兩欄窄、顏色淡，主要還是讀本機檔 */
+        .sv-ent-acts { grid-template-columns: 1fr 1fr 0.72fr; }
+        .sv-ent-clcol { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
+        .sv-ent-cl { background: #0369a1; flex: 1; } .sv-ent-cl:hover { background: #075985; }
+        .sv-ent-clnote { font-size: 14px; color: #475569; text-align: center; line-height: 1.45; }
+        .sv-ent-clnote span { display: block; } .sv-ent-clnote span.warn { color: #92400e; font-weight: 700; }
         .sv-ent-act { font: inherit; border: 2px solid transparent; border-radius: 0.7rem; padding: 0.7rem 1rem; min-height: 84px; color: #fff; cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: center; }
         .sv-ent-act .t { font-size: 20px; font-weight: 800; line-height: 1.35; } .sv-ent-act .d { font-size: 15px; margin-top: 0.25rem; }
         .sv-ent-rd { background: #2563eb; } .sv-ent-rd:hover { background: #1d4ed8; } .sv-ent-dl { background: #15803d; } .sv-ent-dl:hover { background: #166534; }
@@ -3893,6 +3899,12 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
                         <button type="button" class="sv-ent-act sv-ent-dl" id="sv-dl-all-btn"><span class="t">⬇ 下載三個檔</span><span class="d"></span><span class="sv-ent-bar"><i></i></span></button>
                         <div class="sv-ent-na"><div class="sv-autodl-ad" id="sv-autodl-ad"></div></div><!-- 本月／上月：沒裝外掛才顯示；外掛那一行永遠看得到（使用者 2026-12-03：裝過的人也要拿得到新版、轉給同事） -->
                     </div>
+                    <!-- v619（使用者 2026-12-09）：不用檔案，讀 GAS 整理好的雲端試算表；功能比照訪頻追追追（只有客戶、工作資料） -->
+                    <div class="sv-ent-col sv-ent-clcol">
+                        <div class="sv-ent-cap">不用檔案</div>
+                        <button type="button" class="sv-ent-act sv-ent-cl" id="sv-cloud-btn"><span class="t">☁ 讀雲端</span><span class="d"></span></button>
+                        <div class="sv-ent-clnote">只有客戶、工作資料<br>（訪頻、執行進度）<span id="sv-cloud-when"></span></div>
+                    </div>
                 </div>
                 <div class="sv-dl-all-msg" id="sv-dl-all-msg"></div>
             </div>
@@ -5231,16 +5243,21 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
 
         // 匯入效能：parseXLSX／parseCSV 為純 I/O bound，改用 Promise.all 平行發起讀取；
         // 寫入 rawCustomer／workLogs 段落維持依序 await（診斷訊息需依序累加），純安全平行化。
-        const filesRowsPromises = files.map(file => () => {   /* 訪頻追追追版：用到才解析 */
-            const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-            return isExcel ? parseXLSX(file) : parseCSV(file);
-        });
+        // v617：一次最多先讀 3 個（原本全部同時讀：讀「全部月份」42 個 Excel 時 42 個背景解析一起跑、結果全留在記憶體，
+        //   公司桌機分頁 Out of Memory 黑畫面）。用完的那份馬上放掉；處理順序與結果不變。
+        const SV_PARSE_AHEAD = 1;   /* 訪頻追追追版：一次只解析一個 */
+        const filesRowsPromises = new Array(files.length).fill(null);
+        const startParse = j => { if (j < files.length && !filesRowsPromises[j]) { const f = files[j]; filesRowsPromises[j] = /\.(xlsx|xls)$/i.test(f.name) ? parseXLSX(f) : parseCSV(f); } };
+        for (let j = 0; j < SV_PARSE_AHEAD; j++) startParse(j);
 
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
             showOverlay(`正在處理 (${i+1}/${files.length}): ${file.name}`, 10 + Math.floor((i / files.length) * 50));
 
-            const rows = await filesRowsPromises[i](); filesRowsPromises[i] = null;
+            startParse(i);
+            const rows = await filesRowsPromises[i];
+            filesRowsPromises[i] = null;
+            /* 訪頻追追追版：不先讀下一份，迴圈開頭 startParse(i) 才讀 */
             if (rows.length < 2) {
                 lastDiagnostics.push({ file: file.name, error: "檔案內容不足兩列（無資料或格式異常），已略過" });
                 continue;
@@ -5610,7 +5627,7 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
         setBtn(rdBtn, '📂 ' + (pick ? '選資料夾，' : '') + svReadRangeTxt(L && L.length ? (n ? L.slice(-n) : L) : null, n), '讀資料夾現有的檔，不下載', gone);
         if (!on) { const o = svDlMon(), dy = svDlYm(o);
             setBtn(dlBtn, `⬇ 下載 ${mo(dy)}的三個檔`, `下載好 → 自己放進 ${dy} 資料夾 → 再按「📂 讀」`, false); return; }
-        const after = L ? [...new Set(L.concat(ym))].sort() : null, jobs = 3 + fill.length;
+        const after = L ? [...new Set(L.concat(ym))].sort() : null, jobs = 4 + fill.length;   // v618 客戶資料分通路後約 1 分鐘（算兩件），其他每件約半分鐘
         const rd = n === 1 ? '讀 ' + mo(ym) : svReadRangeTxt(after ? (n ? after.slice(-n) : after) : null, n);
         setBtn(dlBtn, (fill.length ? `⚡ 補 ${mo(prev)}＋下載 ${mo(ym)}，再` : `⚡ 下載 ${mo(ym)}，再`) + rd,
             (fill.length ? `補 ${mo(prev)}${fill.join('、')}；客戶資料不動` : `從業務王系統抓今天的 ${mo(ym)}，換掉舊檔`) + `（約 ${jobs % 2 ? Math.floor(jobs / 2) + ' 分半' : jobs / 2 + ' 分鐘'}）`, gone);
@@ -5623,6 +5640,52 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
             window.addEventListener('message', on);
             window.postMessage({ type: 'svdl-req', id, url }, '*');
         });
+    }
+    const SV_DL_RETRY_STATUS = [502, 503, 504, 520, 521, 522, 523, 524];   // v616 主機忙／轉接逾時，值得等一下再抓
+    // v616 月份資料夾裡現有的某種檔（例 客戶資料）：有就回「12/8 」這種存檔日期字樣，沒有回 ''
+    async function svDlOldFile(h, ym, lb) {
+        try {
+            const dir = await h.getDirectoryHandle(ym);
+            for await (const [n, e] of dir.entries()) {
+                if (e.kind !== 'file' || n.startsWith('~$') || !n.includes(lb) || !/\.(csv|xlsx|xls)$/i.test(n)) continue;
+                const d = new Date((await e.getFile()).lastModified);
+                return `${d.getMonth() + 1}/${d.getDate()} `;
+            }
+        } catch (e) {}
+        return '';
+    }
+    // v618 客戶資料分通路抓回的幾份 Excel 接成一份（欄位內容都是文字）：表頭要完全一樣；
+    //   前面通路已經有的同一列（同時掛兩個通路的店，例「傳統通路,即飲通路,」）不再放；同一份裡本來就有的重複列照留（跟整份下載一樣）
+    async function svCustMerge(parts) {
+        if (typeof XLSX === 'undefined') throw new Error('Excel 程式庫沒載入');
+        const keyOf = r => r.map(c => c == null ? '' : String(c)).join('\u0001');
+        let head = null, sheet = 'Sheet1', dup = 0; const out = [], seen = new Set();
+        for (const u of parts) {
+            const wb = XLSX.read(u, { type: 'array', dense: true });
+            const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null, blankrows: false });
+            if (!rows.length) throw new Error('有一份是空的');
+            const hk = keyOf(rows[0]);
+            if (head === null) { head = hk; sheet = wb.SheetNames[0]; out.push(rows[0]); }
+            else if (hk !== head) throw new Error('各通路的欄位不一樣');
+            const mine = [];
+            for (let i = 1; i < rows.length; i++) { const k = keyOf(rows[i]); if (seen.has(k)) { dup++; continue; } mine.push(k); out.push(rows[i]); }
+            mine.forEach(k => seen.add(k));
+        }
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(out), sheet);
+        return { bytes: await svXlsxRezip(new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx', bookSST: true }))), rows: out.length - 1, dup };
+    }
+    // v618 SheetJS 自己壓縮很鬆（客戶資料 75,000 列會變 22 MB，網站給的是 8.7 MB）：寫成不壓縮的 xlsx，拆開後用「另存靜態 HTML」那支
+    //   ZIP 寫入器（svCreateZipWriter，瀏覽器內建 deflate）重新打包，約 8.3 MB；打包不成就用不壓縮的那份（檔案大，內容一樣）
+    async function svXlsxRezip(plain) {
+        try {
+            const z = XLSX.CFB.read(plain, { type: 'array' }), ents = [];
+            z.FileIndex.forEach((f, i) => { if (f.type === 2 && !/Sh33tJ5/.test(f.name)) ents.push([z.FullPaths[i].replace(/^[^\/]*\//, ''), f.content instanceof Uint8Array ? f.content : new Uint8Array(f.content)]); });
+            ents.sort((a, b) => (b[0] === '[Content_Types].xml') - (a[0] === '[Content_Types].xml'));
+            const zw = svCreateZipWriter();
+            for (const [path, data] of ents) await zw.add(path, data);
+            return new Uint8Array(await zw.finish().arrayBuffer());
+        } catch (e) { log('WARN', '客戶資料重新壓縮沒成功，存不壓縮的版本', String(e && e.message || e)); return plain; }
     }
     function svDlNote(html, warn) { const m = document.getElementById('sv-dl-all-msg'); if (m) { m.innerHTML = html; m.classList.toggle('warn', !!warn); } }
     // 下載中：月份數、讀、換資料夾都鎖住，右邊按鈕變進度
@@ -5644,22 +5707,60 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
             const [a, b] = svDlMonthRange(0), ym = svDlYm(0), [pa, pb] = svDlMonthRange(-1), prev = svYmShift(ym, -1);
             const fill = await svPrevStale(h, prev, new Date(a + 'T00:00:00').getTime());
             const jobs = SV_AUTODL_FILL.filter(x => fill.includes(x[0])).map(([lb, k]) => [prev, lb, svDlUrl(k, pa, pb)])
-                .concat([[ym, '工作管理', svDlUrl('task', a, b)], [ym, '客戶資料', svDlUrl('customer')], [ym, '打卡異常', svDlUrl('checkin', a, b)]]);
+                .concat([[ym, '工作管理', svDlUrl('task', a, b)], [ym, '客戶資料', SV_DL_CUSTOMER_CATEGORIES.filter(c => c.defaultChecked).map(c => [c.label, svDlUrl('customer', 0, 0, [c.id])])], [ym, '打卡異常', svDlUrl('checkin', a, b)]]);
             const now = new Date(), st = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()].map((v, i) => i ? String(v).padStart(2, '0') : v).join('');
             const cancelP = new Promise(res => { svAutoDlCancel = () => res({ cancel: true }); });
             svEntBusy(true);
             svDlNote('下載中，資料夾還沒有變動（檔案大，每個約半分鐘）<button type="button" id="sv-dl-cancel">取消下載</button>');
             { const c = document.getElementById('sv-dl-cancel'); if (c) c.onclick = () => { if (svAutoDlCancel) svAutoDlCancel(); }; }
-            const got = [];
+            const got = []; let kept = null;
+            const b64Bytes = s => { const bin = atob(s || ''), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return u; };
+            // v616 業務王主機忙（Cloudflare 等 100 秒沒等到＝524，或 502～504、連不上）：等 10 秒自動再抓，最多再試 2 次
+            const tryGet = async (url, what, pct) => {
+                let r;
+                for (let tr = 0; ; tr++) {
+                    r = await Promise.race([svAutoDlFetch(url), cancelP]);
+                    if (r.cancel || r.ok || tr >= 2 || !(r.err === 'net' || (r.err === 'http' && SV_DL_RETRY_STATUS.includes(r.status)))) break;
+                    log('WARN', `自動下載：${what} 主機忙，重試`, { err: r.err, status: r.status });
+                    svDlProg(`⏳ ${what}：主機忙，10 秒後第 ${tr + 2} 次抓…`, pct);
+                    const w = await Promise.race([new Promise(s => setTimeout(() => s({}), 10000)), cancelP]);
+                    if (w.cancel) { r = w; break; }
+                    svDlProg(`⏳ ${what}（第 ${tr + 2} 次）…`, pct);
+                }
+                return r;
+            };
             for (let i = 0; i < jobs.length; i++) {
-                const [fy, lb, url] = jobs[i];
-                svDlProg(`⏳ 下載中 ${i + 1}／${jobs.length}：${+fy.slice(4)} 月${lb}…`, Math.round((i + 0.5) / jobs.length * 100));
-                const r = await Promise.race([svAutoDlFetch(url), cancelP]);
+                const [fy, lb, url] = jobs[i], pct = Math.round((i + 0.5) / jobs.length * 100);
+                let r, bytes = null;
+                if (Array.isArray(url)) {   // v618 客戶資料：分通路一份一份抓（整份一次抓主機要算約 2 分鐘、常 524；分開加總約 1 分鐘），再接成一份
+                    const parts = [];
+                    for (let k = 0; k < url.length; k++) {
+                        const [cl, cu] = url[k], what = `下載中 ${i + 1}／${jobs.length}：${+fy.slice(4)} 月${lb}（${k + 1}／${url.length} ${cl}）`;
+                        const pp = Math.round((i + (k + 0.5) / url.length) / jobs.length * 100);
+                        svDlProg(`⏳ ${what}…`, pp);
+                        r = await tryGet(cu, what, pp);
+                        if (r.cancel || !r.ok) { if (!r.cancel) r.detail = cl + (r.detail ? '：' + r.detail : ''); break; }
+                        const u = b64Bytes(r.b64); if (!u.length) { r.ok = false; r.err = 'empty'; r.detail = cl; break; }
+                        parts.push(u);
+                    }
+                    if (r.ok && !r.cancel) {
+                        svDlProg(`⏳ ${+fy.slice(4)} 月${lb}：${url.length} 個通路接成一份…`, Math.round((i + 1) / jobs.length * 100));
+                        try { const m = await svCustMerge(parts); bytes = m.bytes; log('IMPORT', `自動下載：客戶資料 ${url.length} 個通路接成一份，${m.rows} 列（同時掛兩個通路、重複的 ${m.dup} 列只留一筆）`); r = { ok: true, name: '', ct: '' }; }
+                        catch (e) { r = { ok: false, err: 'merge', detail: String(e && e.message || e) }; }
+                    }
+                } else {
+                    svDlProg(`⏳ 下載中 ${i + 1}／${jobs.length}：${+fy.slice(4)} 月${lb}…`, pct);
+                    r = await tryGet(url, `下載中 ${i + 1}／${jobs.length}：${+fy.slice(4)} 月${lb}`, pct);
+                    if (r.ok) { bytes = b64Bytes(r.b64); if (!bytes.length) { r.ok = false; r.err = 'empty'; } }   // v605 抓回 0 位元組不覆蓋
+                }
                 if (r.cancel) { log('APP', '自動下載：使用者取消'); return svDlNote('已取消下載，資料夾沒有變動'); }
-                let bytes = null;
-                if (r.ok) { const bin = atob(r.b64 || ''); bytes = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k); if (!bytes.length) { r.ok = false; r.err = 'empty'; } }   // v605 抓回 0 位元組不覆蓋
                 if (!r.ok) {
                     log('WARN', `自動下載失敗：${fy} ${lb}`, { err: r.err, status: r.status, detail: r.detail });
+                    // v616 客戶資料抓不到、但月份資料夾裡已經有一份：沿用舊的，其他檔照常換新（客戶名單一兩天內變動很小）
+                    if (lb === '客戶資料' && r.err !== 'login' && r.err !== 'ext') {
+                        kept = await svDlOldFile(h, fy, lb);
+                        if (kept) continue;
+                    }
                     return svDlNote(r.err === 'login'
                         ? '業務王系統還沒登入（或登入過期），資料夾沒有變動。先 <a href="https://ttl.unidyna.com/" target="_blank" rel="noopener">登入業務王系統 ↗</a>，回來再按一次「下載」'
                         : r.err === 'ext' ? '外掛剛更新過，資料夾沒有變動：按 F5 重新整理這一頁，再按一次「下載」'
@@ -5698,7 +5799,8 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
             }
             log('IMPORT', `自動下載：${got.map(g => g.ym + '\\' + g.name).join('、')}；換掉舊檔 ${removed} 個${stuck.length ? '；刪不掉 ' + stuck.join('、') : ''}`);
             if (stuck.length) return svDlNote(`新檔已存好，但舊檔「${esc(stuck.join('、'))}」刪不掉（可能正在 Excel 開著）：關掉後再按一次「下載」`, true);
-            svDlNote(`✓ ${fill.length ? `補齊 ${+prev.slice(4)} 月${fill.join('、')}，` : ''}${+ym.slice(4)} 月三個檔已存進「${esc(h.name)}\\${ym}」${removed ? `，換掉舊檔 ${removed} 個` : ''}；接著讀取`);
+            if (kept) svDlNote(`${fill.length ? `補齊 ${+prev.slice(4)} 月${fill.join('、')}，` : ''}${+ym.slice(4)} 月工作管理、打卡異常已存進「${esc(h.name)}\\${ym}」；客戶資料這次沒抓到（業務王主機太慢），沿用 ${kept}的；接著讀取`, true);
+            else svDlNote(`✓ ${fill.length ? `補齊 ${+prev.slice(4)} 月${fill.join('、')}，` : ''}${+ym.slice(4)} 月三個檔已存進「${esc(h.name)}\\${ym}」${removed ? `，換掉舊檔 ${removed} 個` : ''}；接著讀取`);
             ok = true;
         } catch (e) {
             log('ERROR', '自動下載出錯', String(e && e.message || e));
@@ -5797,6 +5899,131 @@ const APP_BUILD = { war: 1, ver: 'v615', time: '2026-12-08 09:51' };
     /* ============================================================
        🔗 入口畫面資料下載連結產生器 結束
        ============================================================ */
+
+    // @@模組：雲端讀取（訪頻追追追通路執行 Google 試算表；v619）
+    // 使用者 2026-12-09：訪頻追追追只吃雲端；儀表板入口加「☁ 讀雲端」給桌機用，功能比照追追追。讀雲端的程式只有這一份，
+    //   訪頻追追追（其他工具/訪頻追追追_來源/雲端段.html）也是叫這裡的函式，自己只管手機畫面（選範圍、卡片）。
+    // 只讀不送：GAS 把業務王的客戶資料、工作管理整理成「類型_YYYYMM」分頁＋「資料時間」分頁，試算表共用為「知道連結的任何人可檢視」。
+    // 抓回來的 CSV 包成跟本機檔案一樣的 File（路徑 YYYYMM/客戶資料.csv），交給 processFiles，後面全部照儀表板算（數字跟匯入本機同一份資料相同）。
+    const SV_CLOUD_SHEET_ID = '1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
+    const SV_CLOUD_NEED = { '客戶資料': ['年份', '月份', '營業處名稱', '營業所/課', '主要訪員', '店家代碼'], '工作管理': ['年份', '月份', '營業處', '打卡時間', '店家代碼'] };
+    const SV_CLOUD_HEAD = {};   // 各分頁欄名（找月份時順便記下），用來把欄名換成 gviz 的欄位字母
+    function svCloudCol(type, name) { const i = SV_CLOUD_HEAD[type].indexOf(name); let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = (n - 1 - r) / 26; } return s; }
+    const svCloudLit = v => v.includes("'") ? '"' + v + '"' : "'" + v + "'";
+    async function svCloudSheet(sheet, tq) {
+        const u = 'https://docs.google.com/spreadsheets/d/' + SV_CLOUD_SHEET_ID + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(sheet) + (tq ? '&tq=' + encodeURIComponent(tq) : '');
+        let r; try { r = await fetch(u, { cache: 'no-store' }); } catch (e) { throw new Error('無法讀取雲端試算表。請確認網路，以及試算表共用為「知道連結的任何人可檢視」'); }
+        const t = await r.text(); if (!r.ok || /^\s*</.test(t)) throw new Error('無法讀取雲端試算表。請確認共用為「知道連結的任何人可檢視」'); return t;
+    }
+    const svCloudGet = (type, month, tq) => svCloudSheet(type + '_' + month, tq);
+    // 分頁不存在時 gviz 會回第一個分頁，所以要核對欄名與年月（篩選後可能 0 列：欄名對就算數）
+    function svCloudValid(text, type, month) {
+        const rows = parseCSVText(text.slice(0, 20000).split('\n').slice(0, 40).join('\n')); if (!rows.length) return false;
+        const h = rows[0].map(x => x.trim()); if (!SV_CLOUD_NEED[type].every(n => h.includes(n))) return false;
+        SV_CLOUD_HEAD[type] = h; const d = rows[1]; if (!d || d.length < h.length) return true;
+        return d[h.indexOf('年份')].trim() + d[h.indexOf('月份')].trim().padStart(2, '0') === month;
+    }
+    // 資料時間戳：GAS 寫的「資料時間」分頁 → { '客戶資料|202612': {upd, chk} }；讀不到回 null（畫面要明講，不隱藏）
+    async function svCloudStamps() {
+        try {
+            const rows = parseCSVText(await svCloudSheet('資料時間')), h = (rows[0] || []).map(x => x.trim());
+            if (!['類型', '月份', '更新時間', '最後確認'].every(n => h.includes(n))) return null;
+            const map = {}; rows.slice(1).forEach(r => { map[r[h.indexOf('類型')].trim() + '|' + r[h.indexOf('月份')].trim()] = { upd: r[h.indexOf('更新時間')].trim(), chk: r[h.indexOf('最後確認')].trim() }; });
+            return map;
+        } catch (e) { return null; }
+    }
+    const svCloudTsMs = s => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(s || ''); return m ? Date.parse(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':00+08:00') : NaN; };
+    const svCloudShort = s => { const m = /^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)/.exec(s || ''); return m ? m[1] + '/' + m[2] + ' ' + m[3] : '無紀錄'; };
+    // 某個月份的資料新不新：取客戶、工作兩種裡比較舊的那個；missing＝讀不到更新時間，bad＝讀不到或超過 24 小時
+    function svCloudFresh(month, stamps) {
+        let oldest = Infinity, txt = '', missing = false;
+        ['客戶資料', '工作管理'].forEach(k => {
+            const r = stamps && stamps[k + '|' + month];
+            if (!r || isNaN(svCloudTsMs(r.upd))) { missing = true; return; }
+            const f = Math.max(svCloudTsMs(r.upd), isNaN(svCloudTsMs(r.chk)) ? 0 : svCloudTsMs(r.chk));
+            if (f < oldest) { oldest = f; txt = svCloudShort(r.upd); }
+        });
+        return { missing, txt, bad: missing || (Date.now() - oldest) / 3600000 > 24 };
+    }
+    function svCloudStampTitle(months, stamps) {
+        return (stamps ? months.map(m => ['客戶資料', '工作管理'].map(k => { const r = stamps[k + '|' + m]; return m + ' ' + k + '：' + (r ? '更新 ' + r.upd + '，最後確認 ' + r.chk : '無紀錄'); }).join('\n')).join('\n') : '讀不到「資料時間」分頁') + '\n（台北時間）';
+    }
+    // 從這個月往回找（最多 lookback 個月），客戶、工作兩種都有的最新 want 個月；回傳舊到新。每次同時查 6 個月（每個只抓 1 列，很小）
+    async function svCloudFindMonths(want, lookback) {
+        lookback = lookback || 12; const now = new Date(), all = [], found = [];
+        for (let i = 0; i < lookback; i++) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); all.push('' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0')); }
+        for (let i = 0; i < all.length && found.length < want; i += 6) {
+            const part = all.slice(i, i + 6);
+            const ok = await Promise.all(part.map(async m => (await Promise.all(Object.keys(SV_CLOUD_NEED).map(async t => svCloudValid(await svCloudGet(t, m, 'select * limit 1'), t, m)))).every(Boolean)));
+            part.forEach((m, k) => { if (ok[k] && found.length < want) found.push(m); });
+        }
+        if (!found.length) throw new Error('雲端找不到客戶與工作都有資料的月份');
+        return found.reverse();
+    }
+    // 範圍 sc＝{b:營業處, o:營業所, s:人員}（空字串＝全部；桌機一律全台）
+    // 客戶資料：照選的處／所／人篩。
+    // 工作管理：沒有營業所欄，只篩到「處」（營業處欄寫「臺中營業處」，客戶資料寫「臺中」，所以用「開頭是」）；
+    //   別處的人也會去這些店打卡（2026-10～12 實測每月約 60～80 筆，例：桃園營業處的人去臺中的店），
+    //   另外問「別處打過卡的店」，跟這個範圍的店對一下，有的再把那幾筆補下載，數字才跟全台一樣。
+    function svCloudCustTq(sc) { const C = '客戶資料', w = []; if (sc.b) w.push(svCloudCol(C, '營業處名稱') + ' = ' + svCloudLit(sc.b)); if (sc.o) w.push(svCloudCol(C, '營業所/課') + ' = ' + svCloudLit(sc.o)); if (sc.s) w.push(svCloudCol(C, '主要訪員') + ' = ' + svCloudLit(sc.s)); return w.length ? 'select * where ' + w.join(' and ') : ''; }
+    async function svCloudWork(month, sc, custText) {
+        const W = '工作管理'; if (!sc.b) return await svCloudGet(W, month);
+        const br = svCloudCol(W, '營業處') + ' starts with ' + svCloudLit(sc.b), G = svCloudCol(W, '店家代碼');
+        let text = await svCloudGet(W, month, 'select * where ' + br);
+        const cr = parseCSVText(custText), ci = cr[0].map(x => x.trim()).indexOf('店家代碼'), mine = new Set(cr.slice(1).map(r => (r[ci] || '').trim()).filter(Boolean));
+        const other = parseCSVText(await svCloudGet(W, month, 'select ' + G + ', count(' + svCloudCol(W, '年份') + ') where not ' + br + ' group by ' + G)).slice(1).map(r => (r[0] || '').trim()).filter(c => mine.has(c));
+        for (let i = 0; i < other.length; i += 60) {   // 一次問 60 家，網址才不會太長
+            const part = other.slice(i, i + 60), x = await svCloudGet(W, month, 'select * where not ' + br + ' and (' + part.map(c => G + ' = ' + svCloudLit(c)).join(' or ') + ')');
+            const body = x.slice(x.indexOf('\n') + 1); if (body.trim()) text = text.replace(/\n?$/, '\n') + body;
+        }
+        return text;
+    }
+    // 下載這幾個月 × 客戶／工作，包成 File（一次下載一個分頁、下載完就交給 File 並放掉文字：手機記憶體小）。onStep(已完成, 總數)
+    async function svCloudFiles(months, sc, onStep) {
+        const jobs = []; months.forEach(m => Object.keys(SV_CLOUD_NEED).forEach(t => jobs.push([t, m])));
+        const files = []; let custText = '', done = 0;
+        if (onStep) onStep(0, jobs.length);
+        for (const [t, m] of jobs) {
+            let text = t === '客戶資料' ? await svCloudGet(t, m, svCloudCustTq(sc)) : await svCloudWork(m, sc, custText);
+            if (!svCloudValid(text, t, m)) throw new Error(t + '_' + m + ' 內容與月份不符');
+            if (t === '客戶資料') custText = text;
+            const f = new File(['\ufeff' + text], t + '.csv'); text = null; f.__svRelPath = m + '/' + f.name; files.push(f);
+            if (onStep) onStep(++done, jobs.length);
+        }
+        return files;
+    }
+    // ---- 儀表板入口「☁ 讀雲端」（桌機；訪頻追追追用自己的入口，不用這段）----
+    let svCloudBusy = false;
+    async function svCloudEntUi() {   // 框裡寫雲端最新月份的更新時間（讀不到就不寫，不嚇人：可能只是沒網路）
+        const d = document.getElementById('sv-cloud-when'); if (!d) return;
+        const st = await svCloudStamps(); if (!st) return;
+        const last = Object.keys(st).map(k => k.split('|')[1]).filter(m => /^\d{6}$/.test(m)).sort().pop(); if (!last) return;
+        const f = svCloudFresh(last, st);
+        d.textContent = f.missing ? '⚠ 讀不到雲端更新時間' : `雲端 ${f.txt} 更新${f.bad ? '（⚠ 超過 24 小時）' : ''}`;
+        d.classList.toggle('warn', f.bad); d.title = svCloudStampTitle([last], st);
+    }
+    async function svCloudRead() {
+        if (svCloudBusy || svAutoDlBusy) return;
+        const btn = document.getElementById('sv-cloud-btn'); if (!btn) return;
+        const t = btn.querySelector('.t'), dd = btn.querySelector('.d'), t0 = t.textContent, d0 = dd.textContent;
+        const set = (a, b) => { t.textContent = a; dd.textContent = b || ''; };
+        const lock = on => document.querySelectorAll('#sv-ent-main .sv-ym-b, #sv-read-btn, #sv-dl-all-btn, #sv-cloud-btn').forEach(b => { b.disabled = on; });
+        svCloudBusy = true; lock(true); svDlNote('');
+        try {
+            const n = svYmN(); set('☁ 找雲端月份…');
+            const months = await svCloudFindMonths(n || 12);
+            const t1 = performance.now();
+            const files = await svCloudFiles(months, { b: '', o: '', s: '' }, (k, all) => set(`☁ 下載中 ${k}／${all}`, months.map(m => +m.slice(4) + ' 月').join('、')));
+            log('IMPORT', `☁ 讀雲端：${months.join('、')}，下載 ${((performance.now() - t1) / 1000).toFixed(1)} 秒`);
+            set('☁ 計算中…');
+            await processFiles(files);
+            setTimeout(() => svOpenPage('overview'), 300);   // 比照訪頻追追追：讀完直接開進度總覽
+        } catch (e) {
+            log('WARN', '☁ 讀雲端失敗', String(e && e.message || e));
+            svDlNote('☁ 讀雲端沒成功：' + esc(String(e && e.message || e)), true);
+        } finally { svCloudBusy = false; lock(false); set(t0, d0); }
+    }
+    document.addEventListener('DOMContentLoaded', () => { const b = document.getElementById('sv-cloud-btn'); if (b && !APP_BUILD.war) { b.onclick = () => svCloudRead(); svCloudEntUi(); } });   // 訪頻追追追（APP_BUILD.war）有自己的入口
 
     // ============================================================================================
     // 全聯18天推廣進度 —— PQ → JS 轉換管線：逐條對應 4 條 Power Query M 程式碼，每個函式對應一條查詢。
@@ -14415,6 +14642,7 @@ const CH_COLOR={cvs:'#3b82f6',supermarket:'#0d9488',traditional:'#8b5cf6',bulk:'
     function svExportScopeFold() { (window.__warStubHits || (window.__warStubHits = {}))["svExportScopeFold"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svUpdateExportSummary() { (window.__warStubHits || (window.__warStubHits = {}))["svUpdateExportSummary"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svConfirmExport() { (window.__warStubHits || (window.__warStubHits = {}))["svConfirmExport"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    function svCreateZipWriter() { (window.__warStubHits || (window.__warStubHits = {}))["svCreateZipWriter"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svSnapDecode() { (window.__warStubHits || (window.__warStubHits = {}))["svSnapDecode"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function saveSnapshotFile() { (window.__warStubHits || (window.__warStubHits = {}))["saveSnapshotFile"] = 1; }   // 訪頻追追追瘦身：原功能已刪
 </script>
@@ -14722,57 +14950,24 @@ document.title='訪頻追追追';})();
 <div id="cl-msg">讀取雲端資料中…</div>
 <button type="button" id="cl-retry" hidden>重新讀取</button>
 <a class="sub" href="index.html">← 回首頁</a>
-<button type="button" class="sub" id="cl-local">改用本機檔案匯入</button>
 </div></div>
 <script>
+/* 讀雲端的程式（找月份、下載、核對、資料時間）只有一份，在儀表板「@@模組：雲端讀取」（v619 起，儀表板入口的「☁ 讀雲端」也用它）；
+   這裡只管訪頻追追追自己的畫面：選範圍、標題下的資料時間、手機卡片、下方滑出清單。
+   訪頻追追追只吃雲端（使用者 2026-12-09）：沒有本機匯入、拖檔、自動下載；「重新載入資料」＝重新整理頁面再選範圍。 */
 (function(){
-const SHEET_ID='1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
-const MONTHS=3, LOOKBACK=12; /* 讀最新幾個月／往回找幾個月 */
-const NEED={'客戶資料':['年份','月份','營業處名稱','營業所/課','主要訪員','店家代碼'],'工作管理':['年份','月份','營業處','打卡時間','店家代碼']};
+const MONTHS=3; /* 讀最新幾個月 */
 const SCOPE_KEY='war-scope-v1';   /* 記住上次選的範圍 {b:營業處, o:營業所, s:人員}（空字串＝全部） */
+/* 不吃本機：擋掉拖檔匯入（儀表板的拖放是掛在 window 冒泡階段，這裡在捕獲階段先攔下）；「重新載入資料」改成重新選範圍 */
+['dragover','drop'].forEach(t=>window.addEventListener(t,e=>{if(e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files')){e.preventDefault();e.stopImmediatePropagation()}},true));
+resetApp=function(){repick()};
 const $=id=>document.getElementById(id),msg=t=>$('cl-msg').textContent=t;
-const HEAD={};   /* 各分頁欄名（找月份時順便記下），用來把欄名換成 gviz 的欄位字母 */
-const colOf=(type,name)=>{const i=HEAD[type].indexOf(name);let s='',n=i+1;while(n>0){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=(n-1-r)/26}return s};
-const lit=v=>v.includes("'")?'"'+v+'"':"'"+v+"'";
-async function get(type,month,tq){
-  const u='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent(type+'_'+month)+(tq?'&tq='+encodeURIComponent(tq):'');
-  let r;try{r=await fetch(u,{cache:'no-store'})}catch(e){throw new Error('無法讀取試算表。請確認網路，以及試算表共用為「知道連結的任何人可檢視」')}
-  const t=await r.text();if(!r.ok||/^\s*</.test(t))throw new Error('無法讀取試算表。請確認共用為「知道連結的任何人可檢視」');return t;
-}
-/* 分頁不存在時 gviz 會回第一個分頁，所以要核對欄名與年月（篩選後可能 0 列：欄名對就算數） */
-function valid(text,type,month){
-  const rows=parseCSVText(text.slice(0,20000).split('\n').slice(0,40).join('\n'));if(!rows.length)return false;
-  const h=rows[0].map(x=>x.trim());if(!NEED[type].every(n=>h.includes(n)))return false;
-  HEAD[type]=h;const d=rows[1];if(!d||d.length<h.length)return true;
-  return d[h.indexOf('年份')].trim()+d[h.indexOf('月份')].trim().padStart(2,'0')===month;
-}
-/* 資料時間戳：讀 GAS 寫的「資料時間」分頁；讀不到就明確顯示警告，不隱藏 */
-async function getStamps(){
-  try{
-    const u='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&headers=1&sheet='+encodeURIComponent('資料時間');
-    const r=await fetch(u,{cache:'no-store'});const t=await r.text();if(!r.ok||/^\s*</.test(t))return null;
-    const rows=parseCSVText(t);const h=(rows[0]||[]).map(x=>x.trim());
-    if(!['類型','月份','更新時間','最後確認'].every(n=>h.includes(n)))return null;
-    const map={};rows.slice(1).forEach(r=>{map[r[h.indexOf('類型')].trim()+'|'+r[h.indexOf('月份')].trim()]={upd:r[h.indexOf('更新時間')].trim(),chk:r[h.indexOf('最後確認')].trim()}});
-    return map;
-  }catch(e){return null}
-}
-const tsMs=s=>{const m=/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/.exec(s||'');return m?Date.parse(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':00+08:00'):NaN};
-const short=s=>{const m=/^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)/.exec(s||'');return m?m[1]+'/'+m[2]+' '+m[3]:'無紀錄'};
-const scopeText=sc=>!sc.b?'全台':[sc.b,sc.o,sc.s].filter(Boolean).join('・');
 /* 資料時間：算好放 STAMP，由下面的 decorate() 放到訪頻追追追標題下（換月份、切頁籤會重畫標題，所以每次重畫都補回去） */
+const scopeText=sc=>!sc.b?'全台':[sc.b,sc.o,sc.s].filter(Boolean).join('・');
 let STAMP=null;
 function showStamp(months,stamps,sc){
-  const last=months[months.length-1];let oldest=Infinity,oldestTxt='',missing=false;
-  ['客戶資料','工作管理'].forEach(k=>{
-    const r=stamps&&stamps[k+'|'+last];
-    if(!r||isNaN(tsMs(r.upd))){missing=true;return}
-    const fresh=Math.max(tsMs(r.upd),isNaN(tsMs(r.chk))?0:tsMs(r.chk));
-    if(fresh<oldest){oldest=fresh;oldestTxt=short(r.upd)}
-  });
-  const bad=missing||(Date.now()-oldest)/3600000>24;
-  STAMP={bad,text:'範圍：'+scopeText(sc)+'｜'+(missing?'⚠ 讀不到資料更新時間':'資料 '+oldestTxt+' 更新'+(bad?'（⚠ 超過 24 小時）':'')),
-    title:(stamps?months.map(m=>['客戶資料','工作管理'].map(k=>{const r=stamps[k+'|'+m];return m+' '+k+'：'+(r?'更新 '+r.upd+'，最後確認 '+r.chk:'無紀錄')}).join('\n')).join('\n'):'讀不到「資料時間」分頁')+'\n（台北時間）'};
+  const f=svCloudFresh(months[months.length-1],stamps);
+  STAMP={bad:f.bad,text:'範圍：'+scopeText(sc)+'｜'+(f.missing?'⚠ 讀不到資料更新時間':'資料 '+f.txt+' 更新'+(f.bad?'（⚠ 超過 24 小時）':'')),title:svCloudStampTitle(months,stamps)};
   decorate();
 }
 /* ---- 訪頻追追追畫面補強（每次重畫後執行） ----
@@ -15000,24 +15195,11 @@ window.addEventListener('click',e=>{
 },true);
 /* 換範圍：重新整理頁面再選（順便把手機記憶體整個放掉） */
 function repick(){try{sessionStorage.setItem('war-repick','1')}catch(e){}location.reload()}
-async function findMonths(){
-  const now=new Date(),all=[];
-  for(let i=0;i<LOOKBACK;i++){const d=new Date(now.getFullYear(),now.getMonth()-i,1);all.push(''+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0'))}
-  const found=[];
-  /* 每次同時查 6 個月（每個只抓 1 列，很小） */
-  for(let i=0;i<all.length&&found.length<MONTHS;i+=6){
-    const part=all.slice(i,i+6);
-    const ok=await Promise.all(part.map(async m=>(await Promise.all(Object.keys(NEED).map(async t=>valid(await get(t,m,'select * limit 1'),t,m)))).every(Boolean)));
-    part.forEach((m,k)=>{if(ok[k]&&found.length<MONTHS)found.push(m)});
-  }
-  if(!found.length)throw new Error('找不到客戶與工作都有資料的月份');
-  return found.reverse();
-}
 /* ---- 範圍選單：最新月份客戶資料的「處→所→人」（請 Google 先分組統計，只回幾 KB） ---- */
 let TREE=null;
 async function loadTree(month){
-  const C='客戶資料',tq='select '+['營業處名稱','營業所/課','主要訪員'].map(n=>colOf(C,n)).join(', ')+', count('+colOf(C,'店家代碼')+') group by '+['營業處名稱','營業所/課','主要訪員'].map(n=>colOf(C,n)).join(', ');
-  const rows=parseCSVText(await get(C,month,tq)).slice(1),t={};
+  const C='客戶資料',tq='select '+['營業處名稱','營業所/課','主要訪員'].map(n=>svCloudCol(C,n)).join(', ')+', count('+svCloudCol(C,'店家代碼')+') group by '+['營業處名稱','營業所/課','主要訪員'].map(n=>svCloudCol(C,n)).join(', ');
+  const rows=parseCSVText(await svCloudGet(C,month,tq)).slice(1),t={};
   rows.forEach(r=>{const b=(r[0]||'').trim(),o=(r[1]||'').trim(),s=(r[2]||'').trim();if(!b||/總公司/.test(b))return;((t[b]=t[b]||{})[o]=t[b][o]||new Set()).add(s)});
   return t;
 }
@@ -15038,48 +15220,22 @@ async function showPicker(months,sc){
   $('cl-pick').hidden=false;
   return new Promise(res=>{$('cl-go').onclick=()=>{const v={b:$('cl-br').value,o:$('cl-br').value?$('cl-of').value:'',s:$('cl-of').value?$('cl-st').value:''};$('cl-pick').hidden=true;res(v)}});
 }
-/* ---- 依範圍組下載條件 ----
-   客戶資料：照選的處／所／人篩。
-   工作管理：沒有營業所欄，只篩到「處」（營業處欄寫「臺中營業處」，客戶資料寫「臺中」，所以用「開頭是」）；
-     別處的人也會去這些店打卡（2026-10～12 實測每月約 60～80 筆，例：桃園營業處的人去臺中的店），
-     另外問「別處打過卡的店」，跟這個範圍的店對一下，有的再把那幾筆補下載，數字才跟全台一樣。 */
-function custTq(sc){const C='客戶資料',w=[];if(sc.b)w.push(colOf(C,'營業處名稱')+' = '+lit(sc.b));if(sc.o)w.push(colOf(C,'營業所/課')+' = '+lit(sc.o));if(sc.s)w.push(colOf(C,'主要訪員')+' = '+lit(sc.s));return w.length?'select * where '+w.join(' and '):''}
-async function getWork(month,sc,custText){
-  const W='工作管理';if(!sc.b)return await get(W,month);
-  const br=colOf(W,'營業處')+' starts with '+lit(sc.b),G=colOf(W,'店家代碼');
-  let text=await get(W,month,'select * where '+br);
-  const cr=parseCSVText(custText),ci=cr[0].map(x=>x.trim()).indexOf('店家代碼'),mine=new Set(cr.slice(1).map(r=>(r[ci]||'').trim()).filter(Boolean));
-  const other=parseCSVText(await get(W,month,'select '+G+', count('+colOf(W,'年份')+') where not '+br+' group by '+G)).slice(1).map(r=>(r[0]||'').trim()).filter(c=>mine.has(c));
-  for(let i=0;i<other.length;i+=60){   /* 一次問 60 家，網址才不會太長 */
-    const part=other.slice(i,i+60),x=await get(W,month,'select * where not '+br+' and ('+part.map(c=>G+' = '+lit(c)).join(' or ')+')');
-    const body=x.slice(x.indexOf('\n')+1);if(body.trim())text=text.replace(/\n?$/,'\n')+body;
-  }
-  return text;
-}
 async function load(){
   $('cloud').classList.remove('off');$('cl-retry').hidden=true;$('cl-pick').hidden=true;
   const t0=performance.now(),sec=t=>((performance.now()-t)/1000).toFixed(1)+' 秒';
   let timer;
   try{
     msg('尋找資料月份…');
-    const stampP=getStamps();
-    const months=await findMonths(),tFind=sec(t0);
+    const stampP=svCloudStamps();
+    const months=await svCloudFindMonths(MONTHS),tFind=sec(t0);
     let saved=null,repickNow=false;
     try{saved=JSON.parse(localStorage.getItem(SCOPE_KEY)||'null');repickNow=sessionStorage.getItem('war-repick')==='1';sessionStorage.removeItem('war-repick')}catch(e){}
     const sc=(saved&&!repickNow)?saved:await showPicker(months,saved||{b:'',o:'',s:''});
     try{localStorage.setItem(SCOPE_KEY,JSON.stringify(sc))}catch(e){}
-    const t1=performance.now(),jobs=[];months.forEach(m=>Object.keys(NEED).forEach(t=>jobs.push([t,m])));
-    let done=0;const show=()=>msg('範圍：'+scopeText(sc)+'\n下載資料 '+done+'/'+jobs.length+'（'+months.join('、')+'）\n已經過 '+sec(t1));
-    show();timer=setInterval(show,500);
-    /* 一次下載一個分頁、下載完就交給 File 存放並放掉文字（手機記憶體小，不讓 6 份文字同時留在記憶體） */
-    const files=[];let custText='';
-    for(const [t,m] of jobs){
-      let text=t==='客戶資料'?await get(t,m,custTq(sc)):await getWork(m,sc,custText);
-      if(!valid(text,t,m))throw new Error(t+'_'+m+' 內容與月份不符');
-      if(t==='客戶資料')custText=text;
-      const f=new File(['\ufeff'+text],t+'.csv');text=null;f.__svRelPath=m+'/'+f.name;files.push(f);done++;
-    }
-    custText='';
+    const t1=performance.now();let done=0,all=0;const show=()=>msg('範圍：'+scopeText(sc)+'\n下載資料 '+done+'/'+all+'（'+months.join('、')+'）\n已經過 '+sec(t1));
+    timer=setInterval(show,500);
+    /* 依範圍下載（工作管理怎麼補別處人員的打卡，見儀表板 svCloudWork 的說明） */
+    const files=await svCloudFiles(months,sc,(k,n)=>{done=k;all=n;show()});
     clearInterval(timer);const tDown=sec(t1),t2=performance.now();
     window.__warScope=sc;document.body.classList.add('war-sc-'+(sc.s?'s':sc.o?'o':sc.b?'b':'all'));
     $('cloud').classList.add('off');await processFiles(files);
@@ -15094,7 +15250,6 @@ async function load(){
   }catch(e){clearInterval(timer);$('cloud').classList.remove('off');msg('⚠️ '+e.message);$('cl-retry').hidden=false}
 }
 $('cl-retry').onclick=load;
-$('cl-local').onclick=()=>$('cloud').classList.add('off');
 window.addEventListener('load',load);
 })();
 </script>
