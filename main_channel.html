@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主要通路名冊</title>
+<!--
+  主要通路名冊 v1（2026-12-10）
+  取代拜訪表FINAL V2「主要通路分離名冊」那串公式（拜訪表 → 2026data ×3 → DATA ×3 → 彙整 → 2026 → 資料處理表）。
+  資料（只讀，都在「戰情通路執行」試算表）：
+    ・拜訪表_年份：業務王處理中心把拜訪表-傳統／特販／餐飲合成一張（店家代碼、型態、名稱、通路、階級、1～12月實訪）
+    ・客戶資料_年月：客戶管理 GAS 每天整理的客戶資料（營業處、所、主要訪員）；超過 3 個月的會搬到封存檔
+  條件寫在下面的「主要通路」表：只列表裡的組合；實訪 < 最低訪數 → 未達。客戶資料找不到的店不列。
+  2026-12-10 驗算：跟原本的名冊（12 月）比，21170 列裡只有 3 列人員不同（客戶資料寫「重複主訪／無主訪」）。
+-->
+<style>
+  :root { --ink:#1f2933; --sub:#5f6b76; --line:#d9dee3; --bg:#f6f7f8; --accent:#2f6f73; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 "Noto Sans TC","Microsoft JhengHei",sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; padding:12px 18px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  h1 { font-size:18px; margin:0 8px 0 0; }
+  select, button { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { cursor:pointer; color:var(--accent); border-color:var(--accent); }
+  .sub { color:var(--sub); font-size:12px; }
+  .sum { display:flex; gap:18px; flex-wrap:wrap; padding:10px 18px; }
+  .sum b { font-size:20px; }
+  .wrap { padding:0 18px 24px; overflow:auto; }
+  table { border-collapse:collapse; background:#fff; min-width:100%; }
+  th, td { border-bottom:1px solid var(--line); padding:4px 8px; white-space:nowrap; text-align:left; }
+  th { background:#eef1f3; position:sticky; top:0; font-weight:600; }
+  td.n { text-align:right; }
+  td.未達 { color:var(--warn); font-weight:600; }
+  #msg { padding:10px 18px; color:var(--sub); }
+</style>
+</head>
+<body>
+<header>
+  <h1>主要通路名冊</h1>
+  <label>月份 <select id="月"></select></label>
+  <label>營業處 <select id="處"><option value="">全部</option></select></label>
+  <label>營業所 <select id="所"><option value="">全部</option></select></label>
+  <label>訪況 <select id="況"><option value="">全部</option><option>達成</option><option>未達</option></select></label>
+  <button id="下載">下載 Excel</button>
+  <span class="sub" id="時間"></span>
+</header>
+<div class="sum" id="合計"></div>
+<div id="msg">讀取中…</div>
+<div class="wrap"><table><thead><tr id="頭"></tr></thead><tbody id="身"></tbody></table></div>
+<script>
+/* ══ 條件：改這張表就好 ══
+   [通路別, 店家型態名稱, 店家階級, 最低訪數]：只列這些組合；當月實訪 < 最低訪數 → 未達 */
+var 主要通路 = [
+  ['即飲通路','即飲通路','A',2],
+  ['連鎖超市通路','全聯社','連鎖超市A',4], ['連鎖超市通路','全聯社','連鎖超市B',2],
+  ['連鎖超市通路','美廉社','連鎖超市C',1], ['連鎖超市通路','家樂福超市','連鎖超市C',1],
+  ['量販通路','大全聯','量販A',4], ['量販通路','大全聯','量販B',3], ['量販通路','大全聯','量販C',2],
+  ['量販通路','家樂福量販店','量販A',4], ['量販通路','家樂福量販店','量販B',3], ['量販通路','家樂福量販店','量販C',2],
+  ['量販通路','愛買','量販A',4], ['量販通路','愛買','量販B',3], ['量販通路','愛買','量販C',2],
+  ['傳統通路','814','系統店A',2], ['傳統通路','大九九','系統店B',1], ['傳統通路','大港','系統店A',2],
+  ['傳統通路','大買家','系統店A',2], ['傳統通路','小北百貨','系統店A',2], ['傳統通路','小北百貨','系統店B',1],
+  ['傳統通路','北海道','系統店A',2],
+  ['傳統通路','自由聯盟','五大A',8], ['傳統通路','自由聯盟','五大B',4], ['傳統通路','自由聯盟','五大C',2],
+  ['傳統通路','自由聯盟','系統店A',2], ['傳統通路','自由聯盟','系統店B',1],
+  ['傳統通路','利來福','系統店A',2], ['傳統通路','利來福','系統店B',1],
+  ['傳統通路','喜互惠','系統店A',2], ['傳統通路','喜美超市','系統店A',2], ['傳統通路','統冠','系統店A',2],
+  ['傳統通路','傳統通路','五大A',8], ['傳統通路','傳統通路','五大B',4], ['傳統通路','傳統通路','五大C',2],
+  ['傳統通路','傳統通路','A',2], ['傳統通路','傳統通路','B',1],
+  ['傳統通路','楓康超市','系統店B',1], ['傳統通路','輕鬆購','系統店A',2],
+  ['CVS通路','全家','CVS',1], ['CVS通路','統一','CVS',1], ['CVS通路','萊爾富','CVS',1], ['CVS通路','OK','CVS',1]
+];
+
+var 戰情 = '1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
+var 欄名 = ['營業處','營業所/課','執行人員','店家型態名稱','店家名稱','店家代碼','通路別','店家階級','實訪','訪況','標準'];
+var 全部 = [], 目前 = [];
+
+function 讀表(id, 分頁, tq) {
+  var u = 'https://docs.google.com/spreadsheets/d/' + id + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(分頁) + (tq ? '&tq=' + encodeURIComponent(tq) : '');
+  return fetch(u).then(function (r) { if (!r.ok) throw new Error('讀不到「' + 分頁 + '」'); return r.text(); }).then(拆CSV);
+}
+function 拆CSV(t) {
+  var out = [], row = [], f = '', q = false;
+  for (var i = 0; i < t.length; i++) {
+    var c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n') { row.push(f); out.push(row); row = []; f = ''; }
+    else if (c !== '\r') f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+// gviz 找不到分頁時會默默給第一個分頁，所以要看標題對不對
+function 確認(表, 要有, 名) { if (!表.length || 表[0].indexOf(要有) < 0) throw new Error('「' + 名 + '」還沒有資料'); return 表; }
+
+function 客戶表(年月) {
+  var 名 = '客戶資料_' + 年月;
+  return 讀表(戰情, 名, 'select C,D,E,H').then(function (t) { return 確認(t, '店家代碼', 名); })
+    .catch(function () {   // 超過 3 個月的搬到封存檔了（封存檔要開「知道連結的人可檢視」才讀得到）
+      return 讀表(戰情, '封存索引').then(function (idx) {
+        var r = idx.filter(function (x) { return x[0] === '客戶資料' && x[2] === 年月; })[0];
+        if (!r) throw new Error(名 + ' 沒有資料');
+        return 讀表(r[3], 名, 'select C,D,E,H').then(function (t) { return 確認(t, '店家代碼', 名); });
+      }).catch(function () { throw new Error(年月.slice(0, 4) + ' 年 ' + Number(年月.slice(4)) + ' 月的客戶資料讀不到（超過 3 個月的已封存）'); });
+    });
+}
+
+function 算(年, 月) {
+  document.getElementById('msg').textContent = '讀取中…';
+  document.getElementById('msg').style.display = '';
+  var 年月 = 年 + String(月).padStart(2, '0');
+  return Promise.all([
+    讀表(戰情, '拜訪表_' + 年).then(function (t) { return 確認(t, '店家代碼', '拜訪表_' + 年); }),
+    客戶表(年月)
+  ]).then(function (rs) {
+    var 訪 = rs[0], 客 = rs[1];
+    var 人 = {};
+    客.slice(1).forEach(function (r) { if (r[3] && !(r[3] in 人)) 人[r[3]] = [r[0], r[1], r[2]]; });
+    var 條件 = {};
+    主要通路.forEach(function (c) { 條件[c[0] + '|' + c[1] + '|' + c[2]] = c[3]; });
+    var 月欄 = 訪[0].indexOf(月 + '月');
+    document.getElementById('時間').textContent = '拜訪表更新：' + ((訪[1] || [])[17] || '—');
+    全部 = [];
+    訪.slice(1).forEach(function (r) {
+      var 標 = 條件[r[3] + '|' + r[1] + '|' + r[4]];
+      if (標 === undefined) return;
+      var w = 人[r[0]];
+      if (!w) return;
+      var n = Number(r[月欄]) || 0;
+      全部.push([w[0], w[1], w[2], r[1], r[2], r[0], r[3], r[4], n, n < 標 ? '未達' : '達成', 標]);
+    });
+    document.getElementById('頭').innerHTML = 欄名.map(function (h, i) { return '<th>' + (i === 8 ? 月 + '月實訪' : h) + '</th>'; }).join('');
+    填選單('處', 全部.map(function (r) { return r[0]; }));
+    篩();
+  }).catch(function (e) {
+    全部 = []; 篩();
+    document.getElementById('msg').textContent = e.message;
+    document.getElementById('msg').style.display = '';
+  });
+}
+
+function 填選單(id, 值) {
+  var s = document.getElementById(id), 原 = s.value;
+  var 有 = Array.from(new Set(值)).filter(Boolean).sort();
+  s.innerHTML = '<option value="">全部</option>' + 有.map(function (v) { return '<option>' + 字(v) + '</option>'; }).join('');
+  if (有.indexOf(原) >= 0) s.value = 原;
+}
+function 字(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+function 篩() {
+  var 處 = document.getElementById('處').value;
+  填選單('所', 全部.filter(function (r) { return !處 || r[0] === 處; }).map(function (r) { return r[1]; }));
+  var 所 = document.getElementById('所').value, 況 = document.getElementById('況').value;
+  目前 = 全部.filter(function (r) { return (!處 || r[0] === 處) && (!所 || r[1] === 所) && (!況 || r[9] === 況); });
+  var 範圍 = 全部.filter(function (r) { return (!處 || r[0] === 處) && (!所 || r[1] === 所); });
+  var 達 = 範圍.filter(function (r) { return r[9] === '達成'; }).length;
+  document.getElementById('合計').innerHTML = 範圍.length
+    ? '<span>店家 <b>' + 範圍.length + '</b></span><span>達成 <b>' + 達 + '</b></span><span>未達 <b>' + (範圍.length - 達) + '</b></span><span>達成率 <b>' + Math.round(達 / 範圍.length * 1000) / 10 + '%</b></span>'
+    : '';
+  document.getElementById('身').innerHTML = 目前.map(function (r) {
+    return '<tr>' + r.map(function (v, i) { return '<td class="' + (i === 8 || i === 10 ? 'n' : i === 9 ? v : '') + '">' + 字(v) + '</td>'; }).join('') + '</tr>';
+  }).join('');
+  if (全部.length) document.getElementById('msg').style.display = 'none';
+}
+
+function 下載() {
+  var 月 = document.getElementById('月').value.split('/');
+  var 頭 = 欄名.slice(); 頭[8] = Number(月[1]) + '月';
+  var csv = [頭].concat(目前).map(function (r) { return r.map(function (v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+  a.download = '主要通路名冊_' + 月.join('') + '.csv';
+  a.click();
+}
+
+(function 開始() {
+  var s = document.getElementById('月'), d = new Date(Date.now() + 8 * 3600000), 年 = d.getUTCFullYear(), 月 = d.getUTCMonth() + 1;
+  for (var i = 0; i < 12; i++) {
+    var y = 年, m = 月 - i; while (m < 1) { m += 12; y--; }
+    s.insertAdjacentHTML('beforeend', '<option>' + y + '/' + String(m).padStart(2, '0') + '</option>');
+  }
+  s.onchange = function () { var p = s.value.split('/'); 算(p[0], Number(p[1])); };
+  document.getElementById('處').onchange = function () { document.getElementById('所').value = ''; 篩(); };
+  document.getElementById('所').onchange = 篩;
+  document.getElementById('況').onchange = 篩;
+  document.getElementById('下載').onclick = 下載;
+  s.onchange();
+})();
+</script>
+</body>
+</html>

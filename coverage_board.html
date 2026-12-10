@@ -1893,7 +1893,8 @@ window._STICKY_IDS = ['lamp-row', 'quicknav'];
 </script>
 <script>
 /* ── 設定（寫死，同 INDEX 架構）── */
-var MGMT_ID    = '1PR9OR7BIGyTpcH8QSMRXkPhQTr4h3m0UK3gET29f19s';
+/* 看板設定（專案管理等分頁）2026-12-10 起放在業務王處理中心，由中心照 Google 試算表的格式交出（中心不用公開） */
+var MGMT_URL = 'https://script.google.com/macros/s/AKfycbyCgTkrh_SXzFqlU10-WTYkbY9wfSDpkot1rVh3-fAQIuZjutttF37uZer19KhU9HIE/exec?action=sheet&name=';
 var MGMT_SHEET = '專案管理';
 var SYNC_SHEET_DEFAULT = '輔助';
 var SYNC_CELL_DEFAULT  = 'B1';
@@ -3942,8 +3943,7 @@ function _fetchNewBucketConfig(callback){
    一個結果物件回傳，不直接改 BUCKETS_B/COL_UNFILL 等全域變數；真正要
    採用哪一邊的結果，交給 _loadBucketConfig() 統一判斷、只套用一次。 */
 function _fetchLegacyBucketConfigData(){
-  var urlCfg = 'https://docs.google.com/spreadsheets/d/' + MGMT_ID +
-    '/gviz/tq?tqx=out:json&headers=1&sheet=' + encodeURIComponent(COV_CFG_SHEET);
+  var urlCfg = MGMT_URL + encodeURIComponent(COV_CFG_SHEET);
   return fetch(urlCfg)
     .then(function(r){ return r.text(); })
     .then(function(txt){
@@ -4058,8 +4058,7 @@ function init() {
 
   /* ①＋②：桶設定與「專案管理」同時發，互不等待 */
   var bucketCfgPromise = _loadBucketConfig();
-  var urlMgmt = 'https://docs.google.com/spreadsheets/d/' + MGMT_ID +
-    '/gviz/tq?tqx=out:json&headers=1&sheet=' + encodeURIComponent(MGMT_SHEET);
+  var urlMgmt = MGMT_URL + encodeURIComponent(MGMT_SHEET);
   var mgmtPromise = fetch(urlMgmt).then(function(r){ return r.text(); });
 
   Promise.all([bucketCfgPromise, mgmtPromise])
