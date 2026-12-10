@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>業務王處理中心</title>
+<!--
+  業務王處理中心 管理網頁 v1（2026-12-10）
+  原本是 Apps Script 自己出的網頁，改成跟看板一樣的獨立 HTML；資料都向處理中心要（POST action=admin）。
+  金鑰：第一次用試算表選單「管理網頁網址」給的網址打開（金鑰在 # 後面，不會送到網站伺服器），
+        網頁會存在這台瀏覽器並從網址列拿掉；之後直接開 admin.html 就好。金鑰不寫在這個檔案裡。
+-->
+<style>
+  body{margin:0;font:16px/1.5 "Microsoft JhengHei",system-ui,sans-serif;background:#f6f7f9;color:#1f2937}
+  header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:#fff;border-bottom:1px solid #e5e7eb}
+  h1{font-size:20px;margin:0}
+  #mode{font-size:14px;padding:2px 10px;border-radius:99px;background:#fef3c7;color:#92400e}
+  header span.sp{flex:1}
+  button,input,select{font:inherit}
+  button{padding:6px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;cursor:pointer}
+  button.pri{background:#2563eb;border-color:#2563eb;color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  main{padding:12px 16px;max-width:1100px;margin:0 auto}
+  .row{display:grid;grid-template-columns:44px minmax(160px,1fr) 110px 230px 290px;gap:10px;align-items:center;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 12px;margin-bottom:6px}
+  .row.off{opacity:.55}
+  .row.bad{border-color:#dc2626}
+  .name{font-weight:700;overflow-wrap:anywhere}
+  .sub,.when{font-size:14px;color:#64748b}
+  .bad .st{color:#b91c1c}
+  .act{display:flex;gap:6px;justify-content:flex-end}
+  .act a{padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;color:inherit;text-decoration:none;background:#fff}
+  #msg{color:#b91c1c;min-height:1.5em}
+  #keybox{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:16px;max-width:560px}
+  #keybox input{width:100%;box-sizing:border-box;padding:6px;margin:8px 0}
+  dialog{border:0;border-radius:10px;padding:18px;width:min(520px,92vw);box-shadow:0 10px 40px #0004}
+  dialog label{display:block;margin-bottom:10px;font-size:14px}
+  dialog input,dialog select{width:100%;box-sizing:border-box;padding:6px;margin-top:2px;font-size:16px}
+  #log{font-size:14px;max-height:60vh;overflow:auto}
+  @media (max-width:700px){.row{grid-template-columns:36px 1fr}.row>div:nth-child(n+3){grid-column:2}.act{justify-content:flex-start}}
+</style>
+</head>
+<body>
+<header>
+  <h1>業務王處理中心</h1><span id="mode" hidden>測試中：只寫副本</span>
+  <span class="sp"></span>
+  <button id="reload">重新整理</button>
+  <button id="logbtn">紀錄</button>
+  <button class="pri" id="add">＋ 新增問卷</button>
+</header>
+<main>
+  <div id="keybox" hidden>
+    第一次使用：請在中心試算表按選單「處理中心 → 管理網頁網址」，用那個網址打開；或把網址 # 後面 k= 的那串貼在這裡。
+    <input id="keyin" placeholder="金鑰">
+    <button class="pri" id="keyok">確定</button>
+  </div>
+  <div id="msg"></div>
+  <div id="list"></div>
+</main>
+
+<dialog id="edit">
+  <form method="dialog" id="form">
+    <label>報表名稱<input name="n" required></label>
+    <label>業務王下載網址<input name="u" required></label>
+    <label>起日<input name="s" type="date"></label>
+    <label>迄日<input name="e" type="date"></label>
+    <label>多久抓一次<select name="f"></select></label>
+    <div id="ferr" style="color:#b91c1c"></div>
+    <div class="act"><button value="x" formnovalidate>取消</button><button class="pri" id="save" value="ok">儲存</button></div>
+  </form>
+</dialog>
+<input type="file" id="file" accept=".xlsx" hidden>
+<dialog id="logs"><div id="log"></div><div class="act"><form method="dialog"><button>關閉</button></form></div></dialog>
+
+<script>
+const 中心 = 'https://script.google.com/macros/s/AKfycbyCgTkrh_SXzFqlU10-WTYkbY9wfSDpkot1rVh3-fAQIuZjutttF37uZer19KhU9HIE/exec';
+const $ = s => document.querySelector(s);
+let K = '', data = null, editing = '';
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// 金鑰：網址 #k= 優先，存進這台瀏覽器後從網址列拿掉
+(function () {
+  const m = location.hash.match(/k=([0-9a-f]+)/i);
+  if (m) { localStorage.setItem('中心金鑰', m[1]); history.replaceState(null, '', location.pathname); }
+  K = localStorage.getItem('中心金鑰') || '';
+})();
+
+function call(fn, args, ok, fail) {
+  const 錯 = fail || (m => $('#msg').textContent = m);
+  fetch(中心, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'admin', fn, k: K, args }) })
+    .then(r => r.json())
+    .then(j => {
+      if (j.ok) return ok(j.data);
+      if (/網址不對/.test(j.message)) { localStorage.removeItem('中心金鑰'); K = ''; askKey('金鑰不對，請重新取得管理網頁網址。'); return; }
+      錯(j.message);
+    })
+    .catch(e => 錯('連不到處理中心：' + (e.message || e)));
+}
+function askKey(m) { $('#keybox').hidden = false; $('#list').innerHTML = ''; $('#msg').textContent = m || ''; }
+$('#keyok').onclick = () => {
+  const v = $('#keyin').value.trim().replace(/^.*k=/, '');
+  if (!v) return;
+  localStorage.setItem('中心金鑰', v); K = v; $('#keybox').hidden = true; load();
+};
+function load() {
+  if (!K) return askKey();
+  if (!data) $('#list').textContent = '讀取中…';
+  call('清單', [], draw);
+}
+
+function draw(d) {
+  data = d; $('#msg').textContent = ''; $('#mode').hidden = d.正式; $('#keybox').hidden = true;
+  const bad = r => r.狀態 === '失敗' || (r.開 && r.抓法 !== '只按按鈕' && r.抓法 !== '每月初' && r.舊);
+  const order = r => (bad(r) ? 0 : r.開 ? 1 : 2);
+  const list = d.報表.slice().sort((a, b) => order(a) - order(b) || a.名.localeCompare(b.名, 'zh-Hant'));
+  const state = r => r.狀態 === '等待' ? (r.訊息 === '缺欄' ? '補欄位中' : '等電腦來抓')
+    : r.狀態 === '處理中' ? '下載中' : r.狀態 === '已收到' ? '寫入中'
+    : r.狀態 === '失敗' ? '失敗：' + r.訊息 : (r.訊息 || '還沒抓過');
+  $('#list').innerHTML = list.map(r => `
+    <div class="row ${r.開 ? '' : 'off'} ${bad(r) ? 'bad' : ''}" data-id="${esc(r.id)}">
+      <input type="checkbox" ${r.開 ? 'checked' : ''} title="自動抓">
+      <div><div class="name">${esc(r.名)}</div><div class="sub">${esc(r.類型)}${r.起 ? `・${esc(r.起)}～${esc(r.迄)}` : ''}</div></div>
+      <div class="sub">${esc(r.抓法)}</div>
+      <div><div class="st">${esc(state(r))}</div><div class="when">${r.最後 ? '上次成功 ' + esc(r.最後) : ''}</div></div>
+      <div class="act">
+        <button class="up" ${r.狀態 && r.狀態 !== '失敗' ? 'disabled' : ''}>更新</button>
+        ${r.下載 ? `<a href="${esc(r.下載)}" target="_blank" rel="noopener" title="用這台電腦的瀏覽器向業務王下載${r.起 ? '（' + esc(r.起) + '～' + esc(r.迄) + '）' : ''}">⬇ 下載</a>` : ''}
+        <button class="ul" title="外掛抓不到時，選自己下載的 Excel 交給中心寫入" ${r.狀態 && r.狀態 !== '失敗' ? 'disabled' : ''}>⬆ 上傳</button>
+        <button class="ed">修改</button>
+      </div>
+    </div>`).join('') || '還沒有報表。';
+}
+
+$('#list').addEventListener('click', ev => {
+  const row = ev.target.closest('.row'); if (!row) return;
+  const r = data.報表.find(x => x.id === row.dataset.id);
+  if (ev.target.type === 'checkbox') { ev.target.disabled = true; call('開關', [r.id, ev.target.checked], draw); }
+  if (ev.target.classList.contains('up')) { ev.target.disabled = true; call('更新', [r.id], draw); }
+  if (ev.target.classList.contains('ed')) open(r);
+  if (ev.target.classList.contains('ul')) { upFor = r; $('#file').value = ''; $('#file').click(); }
+});
+let upFor = null;
+$('#file').onchange = () => {
+  const f = $('#file').files[0], r = upFor; if (!f || !r) return;
+  $('#msg').style.color = '#1f2937'; $('#msg').textContent = `${r.名}：上傳並寫入中，大檔要 1～2 分鐘…`;
+  const rd = new FileReader();
+  rd.onload = () => call('上傳', [r.id, f.name, String(rd.result).split(',')[1]],
+    d => { draw(d); $('#msg').style.color = ''; },
+    m => { $('#msg').style.color = ''; $('#msg').textContent = `${r.名}：${m}`; load(); });
+  rd.readAsDataURL(f);
+};
+
+function open(r) {
+  editing = r ? r.id : '';
+  const f = $('#form'); f.reset(); $('#ferr').textContent = '';
+  f.f.innerHTML = data.抓法.map(x => `<option>${esc(x)}</option>`).join('');
+  if (r) { f.n.value = r.名; f.u.value = r.網址; f.s.value = String(r.起 || '').replace(/\//g, '-'); f.e.value = String(r.迄 || '').replace(/\//g, '-'); f.f.value = r.抓法; }
+  $('#edit').showModal();
+}
+$('#add').onclick = () => data && open(null);
+$('#form').addEventListener('submit', ev => {
+  if (ev.submitter.value !== 'ok') return;
+  ev.preventDefault();
+  const f = $('#form'), btn = $('#save');
+  btn.disabled = true; $('#ferr').textContent = '';
+  call('儲存', [{ id: editing, 名: f.n.value, 網址: f.u.value, 起: f.s.value, 迄: f.e.value, 抓法: f.f.value }],
+    d => { btn.disabled = false; $('#edit').close(); draw(d); },
+    m => { btn.disabled = false; $('#ferr').textContent = m; });
+});
+$('#reload').onclick = load;
+$('#logbtn').onclick = () => K && call('紀錄', [], rows => {
+  $('#log').innerHTML = rows.map(r => `<div>${esc(r[0])}　${esc(r[1])}</div>`).join('') || '沒有紀錄';
+  $('#logs').showModal();
+});
+load();
+setInterval(() => { if (!document.hidden && !$('#edit').open && data && data.報表.some(r => r.狀態 && r.狀態 !== '失敗')) load(); }, 30000);
+</script>
+</body>
+</html>
