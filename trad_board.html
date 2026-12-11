@@ -1,7 +1,7 @@
 <!--
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║         傳統通路購值進度 — AI 交接說明書                                         ║
-║         VERSION: 1.8.4  UPDATED: 11/04 (得獎者PDF跑版修正＋標頭補品評額度)               ║
+║         VERSION: 1.8.5  UPDATED: 12/11 (店家全部排除的人改出灰卡)                        ║
 ║                                                                                  ║
 ╠══════════════════════════════════════════════════════════════════════════════════╣
 ║                                                                                  ║
@@ -172,6 +172,13 @@
 ║                 .detail-scroll的wrapper直接子節點」當分界(detailHost)。                  ║
 ║                 ③PDF標頭徽章補上「品評額度」（卓越貢獻獎第1名且非跨單位、evalAmt>0才顯示，║
 ║                 達$20,000上限加★），與人員彙整表同一規則。得獎判定邏輯未變。            ║
+║  v1.8.5  12/11  本季有店、但店全部標「排除原由」的人，原本被 render() 的              ║
+║                 evalMonths.length>0 濾掉、整張卡消失（例：臺中北區 3 家鋪貨商全標 V）， ║
+║                 使用者以為資料沒進來。calcPersonQ 新增 qd.allExcl，此時 identity 為    ║
+║                 allexcl（灰色「本季店家全部排除，不計業績」），卡片加 .hl-allexcl 灰底；║
+║                 render() 與「共N人」改為 evalMonths>0 或 allExcl 就顯示；buildDetailTbl ║
+║                 在只有排除店時也列出排除店。獎金、排行榜、人員彙整表、匯出仍只算        ║
+║                 evalMonths>0 的人，數字不變。                                          ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 -->
 <!DOCTYPE html>
@@ -261,6 +268,9 @@
     #main-area::-webkit-scrollbar{width:4px;}
     #main-area::-webkit-scrollbar-thumb{background:rgba(0,0,0,.1);border-radius:4px;}
     .person-card{width:calc(25% - 10px);min-width:240px;flex-shrink:0;background:var(--card);border-radius:var(--r);border:1.5px solid var(--border);box-shadow:0 2px 10px var(--shadow);overflow:hidden;transition:box-shadow .2s,transform .2s;}
+    .person-card.hl-allexcl{border-color:rgba(0,0,0,.14);background:rgba(0,0,0,.04);}
+    .person-card.hl-allexcl .pc-header{background:rgba(0,0,0,.05);}
+    .person-card.hl-allexcl .pc-name,.person-card.hl-allexcl .pc-unit{color:#777;}
     .person-card.hl-excl{border-color:rgba(217,48,37,.3);background:rgba(217,48,37,.025);}
     .person-card.hl-excl .pc-header{background:rgba(217,48,37,.04);}
     .person-card.hl-b1000{border-color:rgba(200,160,0,.5);background:linear-gradient(160deg,rgba(255,248,220,.5) 0%,rgba(255,255,255,.8) 60%);box-shadow:0 2px 14px rgba(200,140,0,.18),0 0 0 0 rgba(200,140,0,0);animation:glowGold 3s ease-in-out infinite;}
@@ -284,6 +294,7 @@
     .pc-valid-tag.ok{background:var(--green-bg);color:var(--green);border-color:var(--green-bd);}
     .pc-valid-tag.pend{background:rgba(255,180,0,.1);color:#996600;border-color:rgba(200,150,0,.3);}
     .pc-valid-tag.ng{background:rgba(0,0,0,.04);color:var(--sub);border-color:rgba(0,0,0,.1);}
+    .pc-valid-tag.allexcl{background:rgba(0,0,0,.05);color:#666;border-color:rgba(0,0,0,.18);}
     .pc-valid-tag.excl{background:rgba(217,48,37,.07);color:var(--red);border-color:var(--red-bd);}
     .pc-bonus-badge{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:900;padding:2px 8px;border-radius:99px;border:1.5px solid;white-space:nowrap;flex-shrink:0;}
     .pc-bonus-badge.b1000{background:rgba(255,215,0,.15);color:#7a5500;border-color:rgba(200,160,0,.4);}
@@ -1010,6 +1021,8 @@ function calcPersonQ(rows,q){
   });
   var evalM=months.filter(function(m){return monthData[m].hasData;});
   var roleM=evalM.filter(function(m){return monthData[m].role!=='';});
+  /* v1.8.5：本季有店、但店全部標排除 → 仍出一張灰卡（不計業績、不發獎金），免得人整個不見 */
+  var allExcl=evalM.length===0&&Object.keys(excludedStoreMap).length>0;
   var totalCur=evalM.reduce(function(s,m){return s+monthData[m].cur;},0);
   var totalLast=evalM.reduce(function(s,m){return s+monthData[m].last;},0);
   var totalTgt=fmt2(evalM.reduce(function(s,m){return s+monthData[m].tgt;},0));
@@ -1021,7 +1034,9 @@ function calcPersonQ(rows,q){
   var evalAmt=totalPct!==null&&totalPct>=5?Math.min(Math.floor(totalPct-5)*1000,20000):0;
   /* 只有完全沒有正常資料列（全部都被排除）才算人員排除 */
   /* ⚠️ exclude 是「店家層級」，人員本身不因此被排除，固定傳 false */
-  var identity=calcIdentity(monthData,months,false);
+  var identity=allExcl
+    ? {status:'allexcl',label:'&#x26A0;&#xFE0F; 本季店家全部排除，不計業績',cls:'allexcl'}
+    : calcIdentity(monthData,months,false);
   /* totalGrowth===null 代表無任何業績資料，直接 null 傳入 calcBonus 讓它返回 null */
   var bonus=calcBonus(identity,totalGrowth,totalPct,roleM.length);
   /* monthArea：記錄每個月份對應的營業處（供跨單位判斷用） */
@@ -1036,7 +1051,7 @@ function calcPersonQ(rows,q){
   return{monthData:monthData,months:months,evalMonths:evalM,validMonths:roleM,
     totalCur:totalCur,totalLast:totalLast,totalTgt:totalTgt,totalGrowth:totalGrowth,
     growthRate:growthRate,totalPct:totalPct,evalAmt:evalAmt,totalStores:totalStores,identity:identity,bonus:bonus,
-    roleMonthCount:roleM.length,storeRows:storeRows,excludedStoreRows:excludedStoreRows,monthArea:monthArea};
+    roleMonthCount:roleM.length,allExcl:allExcl,storeRows:storeRows,excludedStoreRows:excludedStoreRows,monthArea:monthArea};
 }
 
 /* 店家×季（組織視角） */
@@ -1124,7 +1139,7 @@ function render(){
     qd.monthArea={}; qd.monthOffice={};
     info.rows.forEach(function(r){var m=parseInt(gv(r,'month'))||0;if(!qd.monthArea[m])qd.monthArea[m]=gv(r,'area');if(!qd.monthOffice[m])qd.monthOffice[m]=gv(r,'office');});
     return{staff:qd.displayName,area:info.area,office:info.office,qd:qd,rawKey:staff};
-  }).filter(function(c){return c.qd.evalMonths.length>0;});
+  }).filter(function(c){return c.qd.evalMonths.length>0||c.qd.allExcl;});
   if(!cards.length){area.innerHTML='<div class="empty-msg"><div class="ei">&#128269;</div><div>沒有符合條件的資料</div></div>';return;}
   function getSV(c){var qd=c.qd;if(curSort==='stores')return qd.totalStores;if(curSort==='cur')return qd.totalCur;if(curSort==='tgt')return qd.totalTgt;return qd.totalGrowth;}
   /* 狀態篩選 */
@@ -1155,7 +1170,7 @@ function render(){
     if(['lock_all','lock_part','ineligible'].indexOf(ident.status)>=0) bInelig++;
   });
   var totPctDisp=cards.filter(function(c){return c.qd.bonus!==null;}).length;
-var totalAll=Object.keys(pMap).filter(function(s){var info=pMap[s];var qd=calcPersonQ(info.rows,curQ);return qd.evalMonths.length>0;}).length;
+var totalAll=Object.keys(pMap).filter(function(s){var info=pMap[s];var qd=calcPersonQ(info.rows,curQ);return qd.evalMonths.length>0||qd.allExcl;}).length;
   var filterHint=curStatusFilter!=='all'?' (篩選中)':'';
   document.getElementById('gb-count').innerHTML='顯示 <b>'+cards.length+'</b> 人'+(curStatusFilter!=='all'?' / 共'+totalAll+'人':'')+'&emsp;&#127881; 達獎&#215;<b style="color:#7a5500">'+(b1+b5)+'</b> 人（$1,000&#215;'+b1+' / $500&#215;'+b5+'）';
   updateRank(pMap);
@@ -1204,7 +1219,8 @@ function makeCard(c){
   var totalRow='<tr class="total-row"><td>合計</td><td class="role-cell r-none">—</td><td class="ctn-stores">'+qd.totalStores+'</td><td class="ctn-cur">'+fmtN(qd.totalCur)+'</td><td class="ctn-tgt">'+fmtN(qd.totalTgt)+'</td><td class="ctn-eval '+tgDCls+'">'+(tg!==null?(tg>0?'+':'')+fmtN(tg):'—')+'</td><td class="ctn-eval '+totPCls+'">'+totPctStr+'</td></tr>';
   /* 人員卡片高光 class */
   var hlCls='person-card';
-  if(ident.cls==='excl') hlCls+=' hl-excl';
+  if(qd.allExcl) hlCls+=' hl-allexcl';
+  else if(ident.cls==='excl') hlCls+=' hl-excl';
   else if(qd.bonus===1000) hlCls+=' hl-b1000';
   else if(qd.bonus===500) hlCls+=' hl-b500';
   var el=document.createElement('div'); el.className=hlCls; el.style.position='relative';
@@ -1447,7 +1463,7 @@ function _storeHighlight(s,months){
 }
 
 function buildDetailTbl(qd,noHighlight){
-  if(!qd.storeRows.length) return '<div style="padding:10px 13px;font-size:10px;color:var(--sub);">無明細資料</div>';
+  if(!qd.storeRows.length&&!(qd.excludedStoreRows&&qd.excludedStoreRows.length)) return '<div style="padding:10px 13px;font-size:10px;color:var(--sub);">無明細資料</div>';
   var months=qd.months;
   var si={};
   qd.storeRows.forEach(function(s){var k=s.code||s.name;if(!si[k])si[k]={code:s.code,name:s.name,bm:{}};si[k].bm[s.month]=s;});
