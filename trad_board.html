@@ -1,7 +1,7 @@
 <!--
 ╔══════════════════════════════════════════════════════════════════════════════════╗
 ║         傳統通路購值進度 — AI 交接說明書                                         ║
-║         VERSION: 1.8.5  UPDATED: 12/11 (店家全部排除的人改出灰卡)                        ║
+║         VERSION: 1.8.6  UPDATED: 12/11 (人員彙整表也列出店家全部排除的人)                ║
 ║                                                                                  ║
 ╠══════════════════════════════════════════════════════════════════════════════════╣
 ║                                                                                  ║
@@ -179,6 +179,11 @@
 ║                 render() 與「共N人」改為 evalMonths>0 或 allExcl 就顯示；buildDetailTbl ║
 ║                 在只有排除店時也列出排除店。獎金、排行榜、人員彙整表、匯出仍只算        ║
 ║                 evalMonths>0 的人，數字不變。                                          ║
+║  v1.8.6  12/11  使用者回報 v1.8.5 後人員彙整表仍找不到該員：_buildPersonTableData      ║
+║                 改為 evalMonths>0 或 allExcl 都列出；_parseRoleDetail 對 allExcl 回傳   ║
+║                 身分別「店家全部排除」（畫面與 CSV／LINE／Excel 匯出同一欄）。這些人    ║
+║                 bonus 為 null、不進 dense rank，業績為 0，小計／得獎統計金額不變，      ║
+║                 只有人數會多算進去。                                                  ║
 ╚══════════════════════════════════════════════════════════════════════════════════╝
 -->
 <!DOCTYPE html>
@@ -1826,7 +1831,8 @@ function _parseRoleDetail(qd){
   var isVisitor=(formalCnt>0);
   var total=formalCnt+pendCnt;
   var label;
-  if(total===0){ label='—'; }
+  if(qd.allExcl){ label='店家全部排除'; }
+  else if(total===0){ label='—'; }
   else if(formalCnt>0&&pendCnt===0){ label='訪員×'+formalCnt; }
   else if(formalCnt===0&&pendCnt>0){ label='暫估×'+pendCnt; }
   else{ label='正式×'+formalCnt+' 暫×'+pendCnt; }
@@ -1855,7 +1861,7 @@ function _buildPersonTableData(){
   var allPersons=Object.keys(allPMap).map(function(key){
     var info=allPMap[key];
     var qd=calcPersonQ(info.rows,curQ);
-    if(!qd.evalMonths.length) return null;
+    if(!qd.evalMonths.length&&!qd.allExcl) return null; /* v1.8.6：店家全部排除的人也列出（無獎金、不進排名） */
     return{key:key,displayName:info.displayName,area:info.area,office:info.office,qd:qd};
   }).filter(Boolean);
   /* ③ 全體排名計算（僅 $1,000 達標且全季同處者，依處別 dense rank）
