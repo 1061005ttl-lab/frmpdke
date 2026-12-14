@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v622', time: '2026-12-10 10:00' };
+const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
 (function () {
   function fmtTw(d) {
     try {
@@ -556,6 +556,9 @@ const APP_BUILD = { war: 1, ver: 'v622', time: '2026-12-10 10:00' };
         .mv-seg button { border: 0; background: transparent; color: var(--text-main); font-size: 0.85rem; font-weight: 700; padding: 0.4rem 0.8rem; cursor: pointer; white-space: nowrap; }
         .mv-seg button + button { border-left: 1px solid var(--border-color); }
         .mv-seg button.on { background: var(--accent-grad); color: #fff; }
+        /* v623：主畫面「💬 複製 LINE」放在卡片／明細旁（原本只在匯出視窗裡，使用者：藏太深）。LINE 綠實心，各主題同色 */
+        .mv-line { margin-left: 0.5rem; border: 0; border-radius: 0.5rem; background: #06c755; color: #fff; font-size: 0.85rem; font-weight: 800; padding: 0.45rem 0.9rem; cursor: pointer; white-space: nowrap; }
+        .mv-line:hover { background: #05b34c; }
         .card-wrapper { flex: 1; overflow: auto; min-height: 0; }
         .card-wrapper.hidden, .table-wrapper.mv-hidden { display: none; }
         .uc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.75rem; padding: 0.15rem 0.15rem 0.75rem; align-items: start; }
@@ -4129,6 +4132,8 @@ const APP_BUILD = { war: 1, ver: 'v622', time: '2026-12-10 10:00' };
 
             <div class="filter-section fs-view">
                 <div class="mv-seg" id="mv-seg" title="顯示方式：卡片＝各單位一張；明細＝逐店列表"><button type="button" data-mv="card" onclick="setMainView('card')">🗂 卡片</button><button type="button" data-mv="table" onclick="setMainView('table')">📋 明細</button></div>
+                <button type="button" class="mv-line" onclick="exportToLine(this)" title="完整：目前篩選出來的店（依營業處・所→訪員分組，附最後訪店日），複製後到 LINE 貼上">💬 LINE</button>
+                <button type="button" class="mv-line" onclick="exportToLineBrief(this)" title="精簡：只有統計數字、不列店名（跟卡片一樣：本範圍＋下一層每個單位），複製後到 LINE 貼上">✂️ LINE精簡</button>
             </div>
 
             <div class="filter-section fs-unit">
@@ -12253,21 +12258,24 @@ const APP_BUILD = { war: 1, ver: 'v622', time: '2026-12-10 10:00' };
         const ymLabel = formatYm(topMonths[0]) || (topMonths.length ? topMonths.join(',') : '');
         const achLabel = msState.achievement.length ? msState.achievement.join('、') : '目前篩選結果';
 
-        const byStaff = {};
+        // v623：格式照 frmpdke 看板（使用者 2026-12-14）：【標題】→ 摘要 → ── → ▌營業處・所 → 👤 訪員 → • 店名 (代碼)｜最後訪店
+        const byUnit = new Map();
         lastFiltered.forEach(d => {
-            const staff = d.mainStaff || '未指定訪員';
-            if (!byStaff[staff]) byStaff[staff] = [];
-            byStaff[staff].push(d);
+            const u = [d.branch, d.office].filter(Boolean).join('・') || '（未分單位）', s = d.mainStaff || '未指定訪員';
+            if (!byUnit.has(u)) byUnit.set(u, { b: d.branch || '', o: d.office || '', staff: new Map() });
+            const m = byUnit.get(u).staff; if (!m.has(s)) m.set(s, []); m.get(s).push(d);
         });
-        const staffNames = Object.keys(byStaff).sort(zhCompare);
-
-        const lines = [`【${cfg.label}｜${ymLabel}】${achLabel}追蹤清單`, `共 ${lastFiltered.length} 家、${staffNames.length} 位訪員`, ''];
-        staffNames.forEach(staff => {
-            lines.push(`👤 ${staff}（${byStaff[staff].length} 家）`);
-            byStaff[staff].forEach(d => {
-                lines.push(`　- ${d.cleanedName || d.name || d.code}（${d.code}）`);
+        const bOrder = sortBranchValues([...new Set([...byUnit.values()].map(x => x.b))]);
+        const units = [...byUnit.entries()].sort((a, b) => bOrder.indexOf(a[1].b) - bOrder.indexOf(b[1].b) || zhCompare(a[1].o, b[1].o));
+        const nStaff = units.reduce((s, [, x]) => s + x.staff.size, 0);
+        const scope = [...msState.office, ...(msState.office.length ? [] : msState.branch)].join('、');
+        const lines = [`【${cfg.label}｜${ymLabel}${scope ? '｜' + scope : ''}】${achLabel}`, `共 ${lastFiltered.length} 家　${units.length} 個營業所　${nStaff} 位訪員`, LINE_DIV];
+        units.forEach(([u, x]) => {
+            lines.push('', `▌ ${u}`);
+            [...x.staff.keys()].sort(zhCompare).forEach(s => {
+                lines.push(`👤 ${s}（${x.staff.get(s).length} 家）`);
+                x.staff.get(s).forEach(d => lines.push(`  • ${d.cleanedName || d.name || d.code} (${d.code})${d.lastVisitDate ? '｜最後訪店 ' + d.lastVisitDate : '｜本期未到訪'}`));
             });
-            lines.push('');
         });
         return lines.join('\n');
     }
@@ -12737,7 +12745,10 @@ const APP_BUILD = { war: 1, ver: 'v622', time: '2026-12-10 10:00' };
     }
 
     // 複製文字到剪貼簿：優先用 Clipboard API，失敗才退回 fallbackCopyText()
+    const LINE_DIV = '─────────────────';   // v623：LINE 文字分隔線（同 frmpdke 看板）
     function _doCopyText(text, btn) {
+        // v623：LINE 一則訊息上限約 1 萬字，超過貼上會被截掉；照樣複製，另提示縮小範圍（不跳視窗）
+        if (text.length > 10000) _showToast(`已複製，但共 ${text.length.toLocaleString('zh-TW')} 字，超過 LINE 一則上限（約 1 萬字），貼上會被截掉。請先選營業處或營業所再複製`, 8000);
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text)
                 .then(() => _flashBtn(btn, '✅ 已複製！可貼到 LINE／郵件'))
@@ -12756,6 +12767,27 @@ const APP_BUILD = { war: 1, ver: 'v622', time: '2026-12-10 10:00' };
         const text = buildFollowUpText();
         log('EXPORT', `複製名冊文字（供 LINE 貼上），共 ${lastFiltered.length} 家店`, { channel: currentChannel });
         _doCopyText(text, btn);
+    }
+
+    // v623「✂️ LINE精簡」（照 frmpdke 看板）：只有統計數字、不列店名＝畫面上的卡片（本範圍＋下一層每個單位一段），回報進度用
+    function exportToLineBrief(btn) {
+        const rows = mainCardLastRows;
+        if (!rows.length) return alert('目前範圍沒有店家。');
+        const cfg = CHANNELS[currentChannel], metrics = getAllAchievementMetrics(currentChannel), cg = mainCardGroups(rows);
+        const ymLabel = formatYm(topMonths[0]) || '';
+        const scopeName = msState.staff[0] || msState.office[0] || msState.branch[0] || '全部營業處';
+        const pct = (n, t) => { if (!t) return ''; const v = n / t * 100; return n > 0 && v < 0.5 ? '<1%' : `${Math.round(v)}%`; };   // 同卡片
+        const unit = (name, sub) => {
+            const m = computeMetricCounts(sub, metrics), out = [`▌ ${name}　店數 ${sub.length}`];
+            m.pairs.forEach(p => out.push(`  • ${p.doneLabel} ${p.doneCount}（${pct(p.doneCount, sub.length)}）／${p.undoneLabel} ${p.undoneCount}（${pct(p.undoneCount, sub.length)}）`));
+            const ex = m.extras.filter(e => e.count > 0).map(e => `${e.label} ${e.count}`);
+            if (ex.length) out.push(`     └ ${ex.join('、')}`);
+            return out;
+        };
+        const lines = [`【${cfg.label}｜${ymLabel}】${scopeName} 執行摘要`, LINE_DIV, ...unit(scopeName, rows)];
+        cg.groups.forEach(g => lines.push('', ...unit(g.name, g.rows)));
+        log('EXPORT', `複製 LINE 精簡（${cfg.label}・${scopeName}）`, { channel: currentChannel });
+        _doCopyText(lines.join('\n'), btn);
     }
 
     /* ============================================================
@@ -14951,7 +14983,7 @@ function decorate(){
       const a=document.createElement('a');a.href='#';a.textContent='換範圍';a.onclick=e=>{e.preventDefault();e.stopPropagation();repick()};el.appendChild(a)}}
   /* 💬 LINE 放顯眼處（使用者 2026-12-14：放在範圍那行太難找）：桌機緊接「達成統計／進度總覽」右邊；手機 CSS 改固定在右下角，滑到哪都按得到 */
   const tabs=p.querySelector('.ov-view-tabs');
-  if(tabs&&!$('war-line-btn')){const ln=document.createElement('button');ln.type='button';ln.id='war-line-btn';ln.className='war-line';ln.textContent='💬 複製 LINE';
+  if(tabs&&!$('war-line-btn')){const ln=document.createElement('button');ln.type='button';ln.id='war-line-btn';ln.className='war-line';ln.textContent='💬 LINE';
     ln.title='把目前看到的整理成文字複製起來，到 LINE 貼上';
     ln.onclick=e=>{e.preventDefault();e.stopPropagation();_doCopyText(lineText(),ln)};tabs.after(ln)}
   const hint=p.querySelector('#ov-hint');if(hint&&hint.textContent!=='點數字看店家清單')hint.textContent='點數字看店家清單';
@@ -15082,7 +15114,7 @@ function renderCards(){
 /* ---- 💬 LINE：把目前看到的整理成純文字，複製後到 LINE 貼上（手機、桌機都有；使用者 2026-12-14，格式參考 frmpdke 看板） ----
    數字跟卡片同一份：達成統計讀 getOverviewChannelData，進度總覽讀進度表每一格（readGantt）。
    範圍：手機＝目前卡片點進去的那一層；桌機＝選的範圍。上面一段是這個單位的全部項目，下面逐一列下一層，只寫還沒做到的。 */
-const SEP='──────────';
+const SEP=LINE_DIV;   /* 格式同 frmpdke 看板與儀表板主畫面：【標題】→摘要→──→▌單位→  • 項目→     └ 補充 */
 const ymText=m=>/^\d{6}$/.test(String(m||''))?String(m).slice(0,4)+'/'+String(m).slice(4):String(m||'');
 function lineText(){
   const root=rootPath(),p=isPhone()&&WC.path?WC.path:root,v=curView();
@@ -15092,20 +15124,20 @@ function lineText(){
   if(v==='gantt'){
     const {G,chans}=readGantt(),cells=q=>chans.flatMap(ch=>{const cs=(G[gKey(q)]||{})[ch]||[];return cs.map(c=>({ch,c,one:cs.length===1}))});
     const nm=x=>chShort(x.ch)+(x.one?'':' '+x.c.label),lagC=q=>cells(q).filter(x=>x.c.s==='warn'||x.c.s==='bad');
-    L.push('■ '+nameOf(p,true));
-    cells(p).forEach(x=>L.push(nm(x)+' '+x.c.txt+(x.c.s==='warn'||x.c.s==='bad'?'（進度落後）':'')));
+    L.push('▌ '+nameOf(p,true));
+    cells(p).forEach(x=>L.push('  • '+nm(x)+' '+x.c.txt+(x.c.s==='warn'||x.c.s==='bad'?'（進度落後）':'')));
     const kids=Object.keys(G).filter(k=>k!=='ALL'&&k.split('|').length===2*(p.length+1)&&(p.length?k.startsWith(gKey(p)+'|'):true)&&allCells(G,k,chans).length)
       .map(k=>{const s=k.split('|');return [s[1],s[3],s[5]].filter(Boolean)})
       .sort((a,b)=>lagC(b).length-lagC(a).length||zhCompare(a[a.length-1],b[b.length-1]));
-    if(kids.length){L.push(SEP);kids.forEach(q=>{const lg=lagC(q);L.push('▸ '+q[q.length-1]+(lg.length?'　落後 '+lg.length+' 項':'　進度正常'));lg.forEach(x=>L.push('  '+nm(x)+' '+x.c.txt))})}
+    kids.forEach(q=>{const lg=lagC(q);L.push('','▌ '+q[q.length-1]+(lg.length?'　落後 '+lg.length+' 項':'　進度正常'));lg.forEach(x=>L.push('  • '+nm(x)+' '+x.c.txt))});
   }else{
     const data=(getOverviewChannelData(overviewMonth)||[]).filter(c=>c.total>0);
     const items=(q,undoneOnly)=>{const out=[];data.forEach(ch=>{const r=sRow(ch,q);if(!r||!r.total)return;
       r.pairs.forEach(x=>{if(undoneOnly&&!x.undoneCount)return;const n=chShort(ch.key)+(r.pairs.length>1?' '+x.label:'');
-        out.push(undoneOnly?'  '+n+' 未達 '+x.undoneCount:n+' 已達 '+x.doneCount+'／未達 '+x.undoneCount)})});return out};
-    L.push('■ '+nameOf(p,true));L.push(...items(p,false));
+        out.push('  • '+n+(undoneOnly?' 未達 '+x.undoneCount:' 已達 '+x.doneCount+'／未達 '+x.undoneCount))})});return out};
+    L.push('▌ '+nameOf(p,true));L.push(...items(p,false));
     const kids=sKidsAll(data,p).sort((a,b)=>undoneSum(data,b)-undoneSum(data,a)||zhCompare(a[a.length-1],b[b.length-1]));
-    if(kids.length){L.push(SEP);kids.forEach(q=>{const u=undoneSum(data,q);L.push('▸ '+q[q.length-1]+(u?'　未達 '+u:'　全部已達'));L.push(...items(q,true))})}
+    kids.forEach(q=>{const u=undoneSum(data,q);L.push('','▌ '+q[q.length-1]+(u?'　未達 '+u:'　全部已達'));L.push(...items(q,true))});
   }
   return L.join('\n');
 }
@@ -15148,7 +15180,7 @@ function rowHtml(d,ch){
     +rowLines(d,ch).map(([t,ok])=>'<div class="ws-d">'+(ok==null?esc(t):'<span class="'+(ok?'ok':'no')+'">'+esc(t)+'</span>')+'</div>').join('')+'</div>';
 }
 function rowText(d,ch){
-  return ['▸ '+(d.cleanedName||d.name||d.code)+(d.storeLevel?'（'+d.storeLevel+'）':'')+(d.code?' '+d.code:'')].concat(rowLines(d,ch).map(([t])=>'  '+t)).join('\n');
+  return ['  • '+(d.cleanedName||d.name||d.code)+(d.code?' ('+d.code+')':'')+(d.storeLevel?'｜'+d.storeLevel:'')].concat(rowLines(d,ch).map(([t])=>'     └ '+t)).join('\n');
 }
 function closeSheet(){const s=$('war-sheet');if(s)s.remove()}
 function openSheet(q){
@@ -15168,9 +15200,9 @@ function openSheet(q){
     if(!rows.length){list.innerHTML='<div class="ws-empty">沒有店家。</div>';return}
     const group=!q.s&&new Set(rows.map(r=>r.mainStaff)).size>1,cnt={};
     if(group)rows.forEach(r=>{cnt[r.mainStaff]=(cnt[r.mainStaff]||0)+1});
-    let html='',cur=null;const txt=[h.firstChild.textContent+'｜共 '+rows.length+' 家｜'+ymText(q.ym||overviewMonth)];
+    let html='',cur=null;const txt=['【'+h.firstChild.textContent+'｜'+ymText(q.ym||overviewMonth)+'】','共 '+rows.length+' 家',SEP];
     rows.forEach(r=>{
-      if(group&&r.mainStaff!==cur){cur=r.mainStaff;html+='<div class="ws-g">'+esc(cur||'（未指定）')+'・'+cnt[cur]+' 家</div>';txt.push(SEP,'【'+(cur||'（未指定）')+'】'+cnt[cur]+' 家')}
+      if(group&&r.mainStaff!==cur){cur=r.mainStaff;html+='<div class="ws-g">'+esc(cur||'（未指定）')+'・'+cnt[cur]+' 家</div>';txt.push('','▌ '+(cur||'（未指定）')+'（'+cnt[cur]+' 家）')}
       html+=rowHtml(r,q.ch);txt.push(rowText(r,q.ch));
     });
     list.innerHTML=html;
