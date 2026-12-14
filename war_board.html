@@ -14783,9 +14783,16 @@ document.title='訪頻追追追';})();
 #war-stamp{font-size:13px;color:#475569;padding:6px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;line-height:1.5}
 #war-stamp.bad{color:#b91c1c;font-weight:700;background:#fef2f2}
 #war-stamp a{color:#1d4ed8;text-decoration:underline;margin-left:8px;font-weight:700;white-space:nowrap}
-/* 💬 LINE：複製純文字（LINE 綠） */
-.war-line{margin-left:10px;padding:4px 12px;font-size:13px;font-weight:700;border:1px solid #16a34a;border-radius:14px;background:#fff;color:#15803d;cursor:pointer;white-space:nowrap;vertical-align:middle}
-#war-sheet .war-line{flex:0 0 auto;margin:0;height:36px;padding:0 12px;font-size:14px}
+/* 💬 LINE：複製純文字（LINE 綠，實心才看得出是按鈕） */
+.war-line{margin-left:10px;padding:7px 14px;font-size:14px;font-weight:800;border:0;border-radius:18px;background:#06c755;color:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.war-line:hover{background:#05b34c}
+#war-sheet .war-line{flex:0 0 auto;margin:0;height:38px;padding:0 14px}
+@media(max-width:768px){
+  /* 手機：固定在右下角，卡片滑到哪都按得到；店家清單打開時清單自己有一顆，這顆收起來 */
+  #war-line-btn{position:fixed;right:14px;bottom:18px;z-index:8500;margin:0;padding:12px 18px;font-size:16px;border-radius:26px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  body:has(#war-sheet) #war-line-btn{display:none}
+  #war-cards{padding-bottom:84px}   /* 滑到底時最後一張卡不被右下角按鈕蓋住 */
+}
 /* 選了處／所／人：只有一個處（合計＝處那行）、一個所（處那行＝所那行）……重複的那幾行不顯示 */
 .war-sc-b .ov-row-total,.war-sc-o .ov-row-total,.war-sc-s .ov-row-total,.war-sc-o .ov-row-branch,.war-sc-s .ov-row-branch,.war-sc-s .ov-row-office{display:none}
 .war-sc-b #ovb-b,.war-sc-o #ovb-b,.war-sc-s #ovb-b{display:none}
@@ -14941,9 +14948,12 @@ function decorate(){
   if(hd&&STAMP){let el=$('war-stamp');
     if(!el||el.previousElementSibling!==hd){if(el)el.remove();el=document.createElement('div');el.id='war-stamp';hd.after(el)}
     const want=STAMP.text;if(el.dataset.t!==want){el.dataset.t=want;el.textContent=want;el.title=STAMP.title;el.className=STAMP.bad?'bad':'';
-      const a=document.createElement('a');a.href='#';a.textContent='換範圍';a.onclick=e=>{e.preventDefault();e.stopPropagation();repick()};el.appendChild(a);
-      const ln=document.createElement('button');ln.type='button';ln.className='war-line';ln.textContent='💬 LINE';ln.title='把目前看到的整理成文字複製起來，到 LINE 貼上';
-      ln.onclick=e=>{e.preventDefault();e.stopPropagation();_doCopyText(lineText(),ln)};el.appendChild(ln)}}
+      const a=document.createElement('a');a.href='#';a.textContent='換範圍';a.onclick=e=>{e.preventDefault();e.stopPropagation();repick()};el.appendChild(a)}}
+  /* 💬 LINE 放顯眼處（使用者 2026-12-14：放在範圍那行太難找）：桌機緊接「達成統計／進度總覽」右邊；手機 CSS 改固定在右下角，滑到哪都按得到 */
+  const tabs=p.querySelector('.ov-view-tabs');
+  if(tabs&&!$('war-line-btn')){const ln=document.createElement('button');ln.type='button';ln.id='war-line-btn';ln.className='war-line';ln.textContent='💬 複製 LINE';
+    ln.title='把目前看到的整理成文字複製起來，到 LINE 貼上';
+    ln.onclick=e=>{e.preventDefault();e.stopPropagation();_doCopyText(lineText(),ln)};tabs.after(ln)}
   const hint=p.querySelector('#ov-hint');if(hint&&hint.textContent!=='點數字看店家清單')hint.textContent='點數字看店家清單';
   p.querySelectorAll('.ov-view-btn,.ov-scope-btn').forEach(b=>{const t=SHORT[b.dataset.view||b.dataset.scope];if(t&&b.textContent!==t)b.textContent=t});
   const sc=window.__warScope,th=p.querySelector('.ov-th-branch');
