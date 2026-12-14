@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
+const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
 (function () {
   function fmtTw(d) {
     try {
@@ -555,11 +555,7 @@ const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
         .mv-seg { display: inline-flex; border: 1px solid var(--border-color); border-radius: 0.5rem; overflow: hidden; background: var(--card-bg); }
         .mv-seg button { border: 0; background: transparent; color: var(--text-main); font-size: 0.85rem; font-weight: 700; padding: 0.4rem 0.8rem; cursor: pointer; white-space: nowrap; }
         .mv-seg button + button { border-left: 1px solid var(--border-color); }
-        .mv-seg button.on { background: var(--accent-grad); color: #fff; }
-        /* v623：主畫面「💬 複製 LINE」放在卡片／明細旁（原本只在匯出視窗裡，使用者：藏太深）。LINE 綠實心，各主題同色 */
-        .mv-line { margin-left: 0.5rem; border: 0; border-radius: 0.5rem; background: #06c755; color: #fff; font-size: 0.85rem; font-weight: 800; padding: 0.45rem 0.9rem; cursor: pointer; white-space: nowrap; }
-        .mv-line:hover { background: #05b34c; }
-        .card-wrapper { flex: 1; overflow: auto; min-height: 0; }
+        .mv-seg button.on { background: var(--accent-grad); color: #fff; }        .card-wrapper { flex: 1; overflow: auto; min-height: 0; }
         .card-wrapper.hidden, .table-wrapper.mv-hidden { display: none; }
         .uc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 0.75rem; padding: 0.15rem 0.15rem 0.75rem; align-items: start; }
         .uc { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 0.8rem; padding: 0.75rem 0.85rem 0.85rem; box-shadow: 0 1px 4px rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 0.5rem; }
@@ -4074,6 +4070,9 @@ const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
             <button type="button" class="btn btn-success" id="header-export-summary" onclick="svExportOpen()" title="匯出中心：目前頁面的所有匯出（HTML／PDF／Excel／CSV／複製）與人名去識別化都在這個視窗"><span class="bi">📤</span><span class="bt">匯出</span></button>
             <button class="btn btn-ghost" onclick="svOpenExportDialog()" title="快照：把目前已清洗完成的資料存成獨立 HTML 檔，下次直接開啟即可免匯入還原畫面（可依整份／處／所／個人維度另存，並可選擇保留月份範圍以縮小檔案）"><span class="bi">📸</span><span class="bt">快照</span></button>
             <button class="btn btn-ghost" id="btn-capture-view" onclick="captureCurrentView(this)" title="把目前畫面（自動判斷目前開啟的視窗/頁籤）擷取成圖片，優先複製到剪貼簿，瀏覽器不支援時改為下載 PNG"><span class="bi">🖼️</span><span class="bt">截圖</span></button>
+            <!-- v624：LINE 跟匯出、截圖放同一組（使用者：在原本習慣的地方操作）。依目前畫面複製對應文字（SV_LINE），沒有的畫面不顯示（svLineSync） -->
+            <button type="button" class="btn btn-ghost" data-line="full" onclick="svLineCopy(this,false)" title="LINE（完整）：目前篩選出來的店，依營業處・所→訪員分組，附最後訪店日；複製後到 LINE 貼上"><span class="bi">💬</span><span class="bt">LINE</span></button>
+            <button type="button" class="btn btn-ghost" data-line="brief" onclick="svLineCopy(this,true)" title="LINE（精簡）：只有統計數字、不列店名（跟卡片一樣）；複製後到 LINE 貼上"><span class="bi">✂️</span><span class="bt">LINE精簡</span></button>
             </div>
             <div class="hdr-group hg-sys" data-label="系統">
 <button class="btn btn-ghost" id="btn-ab-theme" onclick="svToggleAbTheme()" title="切換檢核頁色系"><span class="bi">🎨</span><span class="bt">色系</span></button>
@@ -4131,10 +4130,7 @@ const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
             </div>
 
             <div class="filter-section fs-view">
-                <div class="mv-seg" id="mv-seg" title="顯示方式：卡片＝各單位一張；明細＝逐店列表"><button type="button" data-mv="card" onclick="setMainView('card')">🗂 卡片</button><button type="button" data-mv="table" onclick="setMainView('table')">📋 明細</button></div>
-                <button type="button" class="mv-line" onclick="exportToLine(this)" title="完整：目前篩選出來的店（依營業處・所→訪員分組，附最後訪店日），複製後到 LINE 貼上">💬 LINE</button>
-                <button type="button" class="mv-line" onclick="exportToLineBrief(this)" title="精簡：只有統計數字、不列店名（跟卡片一樣：本範圍＋下一層每個單位），複製後到 LINE 貼上">✂️ LINE精簡</button>
-            </div>
+                <div class="mv-seg" id="mv-seg" title="顯示方式：卡片＝各單位一張；明細＝逐店列表"><button type="button" data-mv="card" onclick="setMainView('card')">🗂 卡片</button><button type="button" data-mv="table" onclick="setMainView('table')">📋 明細</button></div>            </div>
 
             <div class="filter-section fs-unit">
 
@@ -6113,6 +6109,7 @@ const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
         const celiViewActive = !!(celiViewEl && !celiViewEl.classList.contains('hidden'));
         const tradViewActive = !!(tradViewEl && !tradViewEl.classList.contains('hidden'));
         const pageViewActive = !!svPageKey; // v274：訪頻追追追／每日檢視整頁畫面；v275 起另含店家分布／原始資料／異常打卡／GPS偏移／臨時點
+        setTimeout(svLineSync, 0); // v624：切畫面時右上角 LINE 兩顆跟著顯示／隱藏（畫面切完才判斷）
         const channelButtonsHtml = CHANNEL_ORDER.map(key => {
             const c = CHANNELS[key];
             const active = !staffViewActive && !celiViewActive && !tradViewActive && !pageViewActive && key === currentChannel;
@@ -12749,13 +12746,15 @@ const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
     function _doCopyText(text, btn) {
         // v623：LINE 一則訊息上限約 1 萬字，超過貼上會被截掉；照樣複製，另提示縮小範圍（不跳視窗）
         if (text.length > 10000) _showToast(`已複製，但共 ${text.length.toLocaleString('zh-TW')} 字，超過 LINE 一則上限（約 1 萬字），貼上會被截掉。請先選營業處或營業所再複製`, 8000);
+        // v624：右上角那排（窄螢幕只剩圖示）閃短字，不然按鈕撐寬會把頁籤擠歪；其他地方照舊
+        const ok = btn && btn.closest && btn.closest('.header-actions') ? '<span class="bi">✅</span><span class="bt">已複製</span>' : '✅ 已複製！可貼到 LINE／郵件';
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text)
-                .then(() => _flashBtn(btn, '✅ 已複製！可貼到 LINE／郵件'))
-                .catch(() => { fallbackCopyText(text); _flashBtn(btn, '✅ 已複製！可貼到 LINE／郵件'); });
+                .then(() => _flashBtn(btn, ok))
+                .catch(() => { fallbackCopyText(text); _flashBtn(btn, ok); });
         } else {
             fallbackCopyText(text);
-            _flashBtn(btn, '✅ 已複製！可貼到 LINE／郵件');
+            _flashBtn(btn, ok);
         }
     }
 
@@ -12768,6 +12767,17 @@ const APP_BUILD = { war: 1, ver: 'v623', time: '2026-12-14 17:00' };
         log('EXPORT', `複製名冊文字（供 LINE 貼上），共 ${lastFiltered.length} 家店`, { channel: currentChannel });
         _doCopyText(text, btn);
     }
+
+    // v624 右上角「💬 LINE／✂️ LINE精簡」：依目前畫面找對應的文字。畫面鍵＝svPageKey（整頁畫面），沒有整頁畫面且主畫面顯示中＝'main'。
+    // 其他畫面要有 LINE 就在這裡登記 { full, brief }（訪頻追追追由雲端段登記 overview）；沒登記的畫面兩顆都不顯示
+    const SV_LINE = { main: { full: b => exportToLine(b), brief: b => exportToLineBrief(b) } };
+    function svLinePage() {
+        if (svPageKey) return svPageKey;
+        const mc = document.getElementById('main-container');
+        return mc && !mc.classList.contains('hidden') ? 'main' : '';
+    }
+    function svLineCopy(btn, brief) { const p = SV_LINE[svLinePage()], f = p && p[brief ? 'brief' : 'full']; if (f) f(btn); }
+    function svLineSync() { const p = SV_LINE[svLinePage()]; document.querySelectorAll('[data-line]').forEach(b => { b.style.display = p && p[b.dataset.line] ? '' : 'none'; }); }
 
     // v623「✂️ LINE精簡」（照 frmpdke 看板）：只有統計數字、不列店名＝畫面上的卡片（本範圍＋下一層每個單位一段），回報進度用
     function exportToLineBrief(btn) {
@@ -14819,9 +14829,10 @@ document.title='訪頻追追追';})();
 .war-line{margin-left:10px;padding:7px 14px;font-size:14px;font-weight:800;border:0;border-radius:18px;background:#06c755;color:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .war-line:hover{background:#05b34c}
 #war-sheet .war-line{flex:0 0 auto;margin:0;height:38px;padding:0 14px}
+#war-line-btn{display:none}   /* 桌機用右上角那顆 */
 @media(max-width:768px){
   /* 手機：固定在右下角，卡片滑到哪都按得到；店家清單打開時清單自己有一顆，這顆收起來 */
-  #war-line-btn{position:fixed;right:14px;bottom:18px;z-index:8500;margin:0;padding:12px 18px;font-size:16px;border-radius:26px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  #war-line-btn{display:inline-block;position:fixed;right:14px;bottom:18px;z-index:8500;margin:0;padding:12px 18px;font-size:16px;border-radius:26px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
   body:has(#war-sheet) #war-line-btn{display:none}
   #war-cards{padding-bottom:84px}   /* 滑到底時最後一張卡不被右下角按鈕蓋住 */
 }
@@ -14981,7 +14992,8 @@ function decorate(){
     if(!el||el.previousElementSibling!==hd){if(el)el.remove();el=document.createElement('div');el.id='war-stamp';hd.after(el)}
     const want=STAMP.text;if(el.dataset.t!==want){el.dataset.t=want;el.textContent=want;el.title=STAMP.title;el.className=STAMP.bad?'bad':'';
       const a=document.createElement('a');a.href='#';a.textContent='換範圍';a.onclick=e=>{e.preventDefault();e.stopPropagation();repick()};el.appendChild(a)}}
-  /* 💬 LINE 放顯眼處（使用者 2026-12-14：放在範圍那行太難找）：桌機緊接「達成統計／進度總覽」右邊；手機 CSS 改固定在右下角，滑到哪都按得到 */
+  /* 💬 LINE：桌機用右上角「輸出」那組的 💬 LINE（儀表板 SV_LINE，下面登記 overview，使用者 2026-12-14：跟匯出、截圖放一起）；
+     手機右上角整條藏掉，所以另放這顆固定在右下角（只在手機顯示，見 CSS） */
   const tabs=p.querySelector('.ov-view-tabs');
   if(tabs&&!$('war-line-btn')){const ln=document.createElement('button');ln.type='button';ln.id='war-line-btn';ln.className='war-line';ln.textContent='💬 LINE';
     ln.title='把目前看到的整理成文字複製起來，到 LINE 貼上';
@@ -15141,6 +15153,8 @@ function lineText(){
   }
   return L.join('\n');
 }
+/* 右上角 💬 LINE 在訪頻追追追頁＝這份文字（精簡那顆不顯示：這頁本來就是統計數字） */
+SV_LINE.overview={full:b=>_doCopyText(lineText(),b)};
 /* ---- 點數字：不跳到主表（手機上用不到），改從下方滑出這些店 ----
    店家清單跟儀表板「點數字跳到主表」用同一套條件（通路、主要組合、處／所／人、達成狀態），數字對得起來。 */
 function storesOf(ch,b,o,s,ach,ym){
