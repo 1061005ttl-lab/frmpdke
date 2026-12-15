@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
+const APP_BUILD = { war: 1, ver: 'v625', time: '2026-12-15 12:00' };
 (function () {
   function fmtTw(d) {
     try {
@@ -7864,6 +7864,15 @@ const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
             const metrics = getAllAchievementMetrics(key);
 
             const overallRow = { branch: null, office: null, staff: null, label: '🔷 整體（全部營業處）', total: base.length, ...computeMetricCounts(base, metrics), gantt: computeGanttRows(base, metrics.pairs, key, dim) };
+            // v625：順便記下未達的店（跟上面的未達數同一個條件 undoneTest），給 📤 匯出「未達店家」工作表與 💬 LINE 用（ovUndoneRows／ovUndoneText）
+            const undone = [];
+            base.forEach(d => {
+                const miss = metrics.pairs.filter(p => p.undoneTest(d)).map(p => key === 'cvs' ? '查核' : p.label);
+                if (!miss.length) return;
+                const ln = ovStoreLines(d, key, metrics.pairs);
+                undone.push({ b: d.branch || '', o: d.office || '', s: d.mainStaff || '', name: d.cleanedName || d.name || d.code || '', code: d.code || '', lv: d.storeLevel || '', type: d.type || '',
+                    miss, gap: ln.filter(x => x[1] === false).map(x => x[0]), last: d.lastVisitDate || '' });
+            });
 
             const branchGroups = groupByField(base, d => d.branch);
             const branchRows = sortBranchValues([...branchGroups.keys()]).map(b => {
@@ -7886,6 +7895,7 @@ const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
                 pairCols: metrics.pairs, extraCols: metrics.extras,
                 total: base.length,
                 rows: [overallRow, ...branchRows],
+                undone,
             };
         });
 
@@ -7956,6 +7966,66 @@ const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
         const def = cfg.achievements && cfg.achievements.find(x => x.label === p.label);
         if (!def) return null;
         return { th: d => { const ov = def.overrides && def.overrides[d.type] && def.overrides[d.type][d.storeLevel]; return ov !== undefined ? ov : def.thresholds[d.storeLevel]; }, metric: def.metric };
+    }
+    /* v625（原在訪頻追追追雲端段 rowLines，搬來共用）：一家店要寫的幾行 [文字, 已做到 true／沒做到 false／一般 null]。
+       應做次數用 getGanttVisitDef（進度總覽也用它），不另寫門檻；只列這家店適用的項目（該項已達或未達的才算適用）。
+       CVS 不是次數門檻：每月要查核 1 次、近 3 個月有 2 個月沒查就未達，所以列近 3 個月〇▲✕，再補本月還差幾次。
+       topMonths＝這個通路目前的月份（呼叫前要先切好通路） */
+    function ovStoreLines(d, ch, pairs) {
+        const lines = [];
+        if (ch === 'cvs') {
+            const cur = topMonths[0], st = d.history && d.history[cur];
+            lines.push([topMonths.slice().reverse().map(m => parseInt(m.slice(4), 10) + '月' + ((d.history || {})[m] || '－')).join(' '), null]);
+            if (st && st !== '-') lines.push(st === '〇' ? ['本月查核 已做／應 1 次 ✓', true] : ['本月查核 已做 0／應 1 次・還差 1 次', false]);
+        } else {
+            (pairs || getAllAchievementMetrics(ch).pairs || []).forEach(p => {
+                if (!(p.doneTest(d) || p.undoneTest(d))) return;
+                const vd = getGanttVisitDef(ch, p); if (!vd) return;
+                const need = vd.th(d), have = vd.metric(d.counts || {}); if (need == null) return;
+                lines.push(have >= need ? [p.label + ' 已做 ' + have + '／應 ' + need + ' 次 ✓', true] : [p.label + ' 已做 ' + have + '／應 ' + need + ' 次・還差 ' + (need - have) + ' 次', false]);
+            });
+            if (!lines.length && d.counts) lines.push(['到訪 ' + (d.counts['訪'] || 0) + ' 天', null]);
+        }
+        if (d.lastVisitDate) lines.push(['最後 ' + d.lastVisitDate + (d.lastVisitStaff && d.lastVisitStaff !== d.mainStaff ? ' ' + d.lastVisitStaff : ''), null]);
+        else lines.push(['本期沒有到訪紀錄', null]);
+        return lines;
+    }
+    // v625：達成統計的未達店家（使用者 2026-12-15：只有數字不知道是哪些店）。path＝[處, 所, 訪員]，空＝全部；依 處→所→訪員→通路→店名 排
+    function ovUndoneRows(data, path) {
+        const p = path || [], out = [];
+        (data || []).forEach(ch => (ch.undone || []).forEach(r => {
+            if ((p[0] && r.b !== p[0]) || (p[1] && r.o !== p[1]) || (p[2] && r.s !== p[2])) return;
+            out.push({ ...r, chKey: ch.key, ch: ch.label, chI: CHANNEL_ORDER.indexOf(ch.key) });
+        }));
+        const bOrd = sortBranchValues([...new Set(out.map(r => r.b))]);
+        return out.sort((a, c) => bOrd.indexOf(a.b) - bOrd.indexOf(c.b) || zhCompare(a.o, c.o) || zhCompare(a.s, c.s) || a.chI - c.chI || zhCompare(a.name, c.name));
+    }
+    // 未達店家的範圍：儀表板＝全部；訪頻追追追覆寫成「選的範圍／手機點進去那一層」
+    function svOvUndonePath() { return typeof window.__ovUndonePath === 'function' ? window.__ovUndonePath() : []; }
+    function ovUndoneTable(data, path, ym) {
+        const rows = ovUndoneRows(data, path);
+        return { name: '未達店家', desc: '達成統計裡「未達」的每一家店（處／所／訪員／通路／未達項目／還差多少／最後到訪），可用 Excel 篩選挑所、挑人、挑通路。',
+            aoa: [['營業處', '營業所', '訪員', '通路', '未達項目', '店名', '店家代碼', '等級', '型態', '還差多少', '最後到訪', '月份'],
+                ...rows.map(r => [r.b, r.o, r.s, r.ch, r.miss.join('、'), r.name, r.code, r.lv, r.type, r.gap.join('；'), r.last || '本期沒有到訪紀錄', ym ? String(ym).slice(0, 4) + '/' + String(ym).slice(4) : ''])] };
+    }
+    // 💬 LINE 用：未達店家清單。LINE 一則約 1 萬字，所以一家店一行（▌ 處・所 → 👤 訪員（n 家）→ ◆ 通路（n 家）→ • 店名 (代碼)｜還差幾次｜最後到訪）
+    function ovUndoneText(data, path) {
+        const rows = ovUndoneRows(data, path), L = [];
+        if (!rows.length) return ['未達店家：沒有'];
+        L.push(`未達店家 共 ${rows.length} 家`);
+        const cnt = {}; rows.forEach(r => { [r.o + '|' + r.s, r.o + '|' + r.s + '|' + r.ch].forEach(k => { cnt[k] = (cnt[k] || 0) + 1; }); });
+        // 「巡補 已做 1／應 4 次・還差 3 次」→「巡補差3次」；CVS「本月查核…」→「查核差1次」
+        const short = g => { const m = /^(?:本月)?(\S+) 已做 .*還差 (\d+) 次/.exec(g); return m ? m[1] + '差' + m[2] + '次' : g; };
+        let unit = null, staff = null, chn = null;
+        rows.forEach(r => {
+            const u = [r.b, r.o].filter(Boolean).join('・');
+            if (u !== unit) { unit = u; staff = null; L.push('', '▌ ' + (u || '（未指定）')); }
+            if (r.s !== staff) { staff = r.s; chn = null; L.push(`👤 ${r.s || '（未指定）'}（${cnt[r.o + '|' + r.s]} 家）`); }
+            if (r.ch !== chn) { chn = r.ch; L.push(` ◆ ${r.ch}（${cnt[r.o + '|' + r.s + '|' + r.ch]} 家）`); }
+            const gap = r.gap.length ? r.gap.map(short).join('、') : r.miss.join('、') + '未達';
+            L.push(`  • ${r.name}${r.code ? ' (' + r.code + ')' : ''}｜${gap}｜${r.last ? '最後 ' + r.last : '本期未到訪'}`);
+        });
+        return L;
     }
     // 單店：回傳 { th, own:{day:n}, help:{day:n}, extra:{day:n}, unk }；unk＝系統判定已達標但逐日紀錄湊不滿門檻的差額（歸月底）
     function ganttVisitSeries(d, vd, dim, done) {
@@ -12910,7 +12980,7 @@ const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
     const LINE_DIV = '─────────────────';   // v623：LINE 文字分隔線（同 frmpdke 看板）
     function _doCopyText(text, btn) {
         // v623：LINE 一則訊息上限約 1 萬字，超過貼上會被截掉；照樣複製，另提示縮小範圍（不跳視窗）
-        if (text.length > 10000) _showToast(`已複製，但共 ${text.length.toLocaleString('zh-TW')} 字，超過 LINE 一則上限（約 1 萬字），貼上會被截掉。請先選營業處或營業所再複製`, 8000);
+        if (text.length > 10000) _showToast(`已複製，但共 ${text.length.toLocaleString('zh-TW')} 字，超過 LINE 一則上限（約 1 萬字），貼上會被截掉。請先縮小範圍（選營業所或訪員）再複製`, 8000);
         // v624：右上角那排（窄螢幕只剩圖示）閃短字，不然按鈕撐寬會把頁籤擠歪；其他地方照舊
         const ok = btn && btn.closest && btn.closest('.header-actions') ? '<span class="bi">✅</span><span class="bt">已複製</span>' : '✅ 已複製！可貼到 LINE／郵件';
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -12935,7 +13005,10 @@ const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
 
     // v624 右上角「💬 LINE／✂️ LINE精簡」：依目前畫面找對應的文字。畫面鍵＝svPageKey（整頁畫面），沒有整頁畫面且主畫面顯示中＝'main'。
     // 其他畫面要有 LINE 就在這裡登記 { full, brief }（訪頻追追追由雲端段登記 overview）；沒登記的畫面兩顆都不顯示
-    const SV_LINE = { main: { full: b => exportToLine(b), brief: b => exportToLineBrief(b) } };
+    const SV_LINE = { main: { full: b => exportToLine(b), brief: b => exportToLineBrief(b) },
+        // v625 訪頻追追追：未達店家清單（訪頻追追追的雲端段另外覆寫成「統計數字＋未達店家」）
+        overview: { full: b => { if (!overviewMonth) return; const ym = String(overviewMonth);
+            _doCopyText([`【訪頻追追追｜${ym.slice(0, 4)}/${ym.slice(4)}｜${overviewScope === 'main' ? '主要通路' : '全部店家'}】`, LINE_DIV, ...ovUndoneText(getOverviewChannelData(overviewMonth), svOvUndonePath())].join('\n'), b); } } };
     function svLinePage() {
         if (svPageKey) return svPageKey;
         const mc = document.getElementById('main-container');
@@ -13345,7 +13418,10 @@ function tMode(on){const q=s=>document.querySelector('#abx-xd '+s);
  [$('abx-xtm'),q('input[name=abxm]').closest('.xsec'),q('input[name=abxt]').closest('.xsec'),$('abx-xk'),$('abx-xsort')].forEach(e=>{if(e)e.style.display=on?'none':''});
  document.querySelectorAll('#abx-xd .xmain>*').forEach(e=>{e.style.display=(e.id==='abx-tb')===on?'':'none'});
  q('input[name=abxf][value=pdf]+span').textContent=on?'PDF（開列印視窗）':'PDF'}
-const DSP={overview:()=>{const w=document.querySelector('.ovb-wrap');return w&&w.offsetParent&&window.svOvbTable?[window.svOvbTable()]:null}}; /* v457：資料集登錄表。頁面能直接給出「名稱＋說明＋aoa」就登錄在這，優先於掃描畫面 <table> */
+const DSP={overview:()=>{const w=document.querySelector('.ovb-wrap'),T=w&&w.offsetParent&&window.svOvbTable?[window.svOvbTable()]:tScan('overview');
+ /* v625：不管看哪個頁籤，都多一張「未達店家」（使用者 2026-12-15：只有數字不知道是哪些店）；範圍＝svOvUndonePath（訪頻追追追＝選的範圍，儀表板＝全部） */
+ if(typeof ovUndoneTable==='function'&&overviewMonth){const u=ovUndoneTable(getOverviewChannelData(overviewMonth),svOvUndonePath(),overviewMonth);if(u.aoa.length>1)T.unshift(u)}
+ return T}}; /* v457：資料集登錄表。頁面能直接給出「名稱＋說明＋aoa」就登錄在這，優先於掃描畫面 <table> */
 function openTbl(c){const dsp=DSP[c]&&DSP[c](),tabs=dsp&&dsp.length?dsp:tScan(c);if(!tabs.length&&!(NAT[c]&&NAT[c]().length)){alert('目前畫面沒有可匯出的表格'+'（資料尚未載入，或此頁只有圖表）'+'。');return}
  ensure();pipe();TB={c,label:TL[c]||'畫面',tabs,sel:new Set(tabs.map((_,i)=>i))};tMode(true);setF(['xlsx']);natUi(c);
  $('abx-xd').querySelector('h2').textContent='匯出報表｜'+TB.label;$('abx-anon').value=svAnonOn?svAnonMode:'off';tList();$('abx-xd').style.display='flex';tSum()}
@@ -15155,8 +15231,12 @@ function lineText(){
     const kids=sKidsAll(data,p).sort((a,b)=>undoneSum(data,b)-undoneSum(data,a)||zhCompare(a[a.length-1],b[b.length-1]));
     kids.forEach(q=>{const u=undoneSum(data,q);L.push('','▌ '+q[q.length-1]+(u?'　未達 '+u:'　全部已達'));L.push(...items(q,true))});
   }
+  /* 未達店家清單（使用者 2026-12-15：只給數字沒用，要知道是哪些店）：兩個頁籤都附在最後 */
+  L.push('',SEP,...ovUndoneText(getOverviewChannelData(overviewMonth),p));
   return L.join('\n');
 }
+/* 📤 匯出「未達店家」工作表的範圍＝跟 LINE 一樣（手機點進去那一層，否則選的範圍） */
+window.__ovUndonePath=()=>isPhone()&&WC.path?WC.path:rootPath();
 /* 右上角 💬 LINE 在訪頻追追追頁＝這份文字（精簡那顆不顯示：這頁本來就是統計數字） */
 SV_LINE.overview={full:b=>_doCopyText(lineText(),b)};
 /* ---- 點數字：不跳到主表（手機上用不到），改從下方滑出這些店 ----
@@ -15172,26 +15252,9 @@ function storesOf(ch,b,o,s,ach,ym){
 /* 店家清單一列：店名＋等級／型態｜代碼／每個項目「已做 N／應 M 次・還差 K 次」／最後到訪
    應做次數用儀表板同一支 getGanttVisitDef（進度總覽也用它），不另寫門檻；只列這家店適用的項目（該項已達或未達的才算適用）。
    CVS 不是次數門檻：每月要查核 1 次、近 3 個月有 2 個月沒查就未達，所以列近 3 個月〇▲✕，再補本月還差幾次。 */
-/* rowLines：一家店要顯示的幾行 [文字, 已做到 true／沒做到 false／一般 null]；畫面（rowHtml）跟 💬 LINE（rowText）都用這一份 */
-function rowLines(d,ch){
-  const lines=[];
-  if(ch==='cvs'){
-    const cur=topMonths[0],st=d.history&&d.history[cur];
-    lines.push([topMonths.slice().reverse().map(m=>parseInt(m.slice(4),10)+'月'+(d.history[m]||'－')).join(' '),null]);
-    if(st&&st!=='-')lines.push(st==='〇'?['本月查核 已做／應 1 次 ✓',true]:['本月查核 已做 0／應 1 次・還差 1 次',false]);
-  }else{
-    (getAllAchievementMetrics(ch).pairs||[]).forEach(p=>{
-      if(!(p.doneTest(d)||p.undoneTest(d)))return;
-      const vd=getGanttVisitDef(ch,p);if(!vd)return;
-      const need=vd.th(d),have=vd.metric(d.counts||{});if(need==null)return;
-      lines.push(have>=need?[p.label+' 已做 '+have+'／應 '+need+' 次 ✓',true]:[p.label+' 已做 '+have+'／應 '+need+' 次・還差 '+(need-have)+' 次',false]);
-    });
-    if(!lines.length&&d.counts)lines.push(['到訪 '+(d.counts['訪']||0)+' 天',null]);
-  }
-  if(d.lastVisitDate)lines.push(['最後 '+d.lastVisitDate+(d.lastVisitStaff&&d.lastVisitStaff!==d.mainStaff?' '+d.lastVisitStaff:''),null]);
-  else lines.push(['本期沒有到訪紀錄',null]);
-  return lines;
-}
+/* rowLines：一家店要顯示的幾行 [文字, 已做到 true／沒做到 false／一般 null]；畫面（rowHtml）跟 💬 LINE（rowText）都用這一份。
+   v625 起本體在儀表板 ovStoreLines（匯出「未達店家」也用它），這裡不另寫 */
+const rowLines=(d,ch)=>ovStoreLines(d,ch);
 function rowHtml(d,ch){
   return '<div class="ws-r"><div class="ws-t"><span class="ws-n">'+esc(d.cleanedName||d.name||d.code)+'</span>'+(d.storeLevel?'<span class="ws-lv">'+esc(d.storeLevel)+'</span>':'')+'</div>'
     +'<div class="ws-m">'+esc([d.type,d.code].filter(Boolean).join('｜'))+'</div>'
