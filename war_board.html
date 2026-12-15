@@ -3856,6 +3856,171 @@ const APP_BUILD = { war: 1, ver: 'v624', time: '2026-12-14 18:00' };
 </style>
 </head>
 <body>
+<!-- @@開頁就要看到：從這行到「@@開頁就要看到 結束」由產生程式搬到 <body> 最前面。
+     檔案 1.7 MB，放在最後的話手機要整個讀完才畫得出來，之前會先看到儀表板的匯入畫面，以為還沒選範圍就進去了（使用者 2026-12-15） -->
+<style id="cloud-css">
+#cloud{position:fixed;inset:0;z-index:8000;background:#eef2f7;display:flex;align-items:center;justify-content:center;padding:16px}
+#cloud.off{display:none}
+#cloud .box{background:#fff;color:#0f172a;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.15);padding:20px;width:100%;max-width:420px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px}
+#cloud button,#cloud a{padding:12px;font-size:16px;font-weight:700;border-radius:8px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
+#cloud button:disabled{opacity:.5;cursor:default}
+#cloud .sub{background:#fff;color:#1d4ed8}
+#cl-pick{display:flex;flex-direction:column;gap:10px}
+#cl-pick[hidden]{display:none}
+#cl-pick .hint{font-size:14px;color:#1e3a8a}
+#cl-pick label{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#0f172a}
+#cl-pick label span{flex:0 0 4em}
+/* 儀表板共用樣式把 select 高度鎖 26px，這裡要蓋掉，不然 iPhone 上字被切掉一半 */
+#cl-pick select{flex:1;min-width:0;height:auto!important;min-height:44px;line-height:1.3!important;padding:8px 10px!important;font-size:17px!important;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a}
+/* 表頭第二列「店數／已達…」的固定位置是照電腦版第一列高度寫死的（37.6px），手機上會蓋住第一筆資料：訪頻追追追表頭不上下固定 */
+.overview-panel thead th{top:auto!important}
+#cl-pick label[hidden]{display:none}
+#cl-msg{font-size:15px;white-space:pre-line;font-variant-numeric:tabular-nums}
+#cl-msg:empty{display:none}
+/* 資料時間：標題下一行小灰字；只有超過 24 小時沒更新、或讀不到更新時間才變紅 */
+#war-stamp{font-size:13px;color:#475569;padding:6px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;line-height:1.5}
+#war-stamp.bad{color:#b91c1c;font-weight:700;background:#fef2f2}
+#war-stamp a{color:#1d4ed8;text-decoration:underline;margin-left:8px;font-weight:700;white-space:nowrap}
+/* 💬 LINE：複製純文字（LINE 綠，實心才看得出是按鈕） */
+.war-line{margin-left:10px;padding:7px 14px;font-size:14px;font-weight:800;border:0;border-radius:18px;background:#06c755;color:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.war-line:hover{background:#05b34c}
+#war-sheet .war-line{flex:0 0 auto;margin:0;height:38px;padding:0 14px}
+#war-line-btn{display:none}   /* 桌機用右上角那顆 */
+@media(max-width:768px){
+  /* 手機：固定在右下角，卡片滑到哪都按得到；店家清單打開時清單自己有一顆，這顆收起來 */
+  #war-line-btn{display:inline-block;position:fixed;right:14px;bottom:18px;z-index:8500;margin:0;padding:12px 18px;font-size:16px;border-radius:26px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  body:has(#war-sheet) #war-line-btn{display:none}
+  #war-cards{padding-bottom:84px}   /* 滑到底時最後一張卡不被右下角按鈕蓋住 */
+}
+/* 選了處／所／人：只有一個處（合計＝處那行）、一個所（處那行＝所那行）……重複的那幾行不顯示 */
+.war-sc-b .ov-row-total,.war-sc-o .ov-row-total,.war-sc-s .ov-row-total,.war-sc-o .ov-row-branch,.war-sc-s .ov-row-branch,.war-sc-s .ov-row-office{display:none}
+.war-sc-b #ovb-b,.war-sc-o #ovb-b,.war-sc-s #ovb-b{display:none}
+.war-sc-b .ovb-r.l0,.war-sc-o .ovb-r.l0,.war-sc-s .ovb-r.l0,.war-sc-o .ovb-r.l1,.war-sc-s .ovb-r.l1,.war-sc-s .ovb-r.l2{display:none}
+/* 點數字：從下方滑出店家清單 */
+#war-sheet{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
+#war-sheet .ws-box{background:#fff;color:#0f172a;width:100%;max-width:640px;max-height:82vh;border-radius:14px 14px 0 0;display:flex;flex-direction:column;box-shadow:0 -6px 24px rgba(0,0,0,.2)}
+#war-sheet .ws-h{display:flex;align-items:center;gap:8px;padding:12px 12px 10px 16px;border-bottom:1px solid #e2e8f0}
+#war-sheet .ws-h b{flex:1;font-size:16px;line-height:1.35}
+#war-sheet .ws-h small{display:block;font-size:13px;color:#64748b;font-weight:400}
+#war-sheet .ws-x{flex:0 0 44px;height:44px;border:0;border-radius:22px;background:#f1f5f9;font-size:20px;color:#334155;cursor:pointer}
+#war-sheet .ws-list{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 0 16px}
+#war-sheet .ws-g{position:sticky;top:0;background:#eef2ff;color:#1e3a8a;font-size:14px;font-weight:700;padding:6px 16px}
+#war-sheet .ws-r{padding:8px 16px;border-bottom:1px solid #f1f5f9}
+#war-sheet .ws-t{display:flex;align-items:baseline;gap:8px}
+#war-sheet .ws-n{font-size:15px;font-weight:700;flex:1;min-width:0}
+#war-sheet .ws-lv{flex:0 0 auto;font-size:13px;font-weight:700;color:#1e3a8a;background:#eef2ff;border-radius:6px;padding:1px 8px}
+#war-sheet .ws-m{font-size:13px;color:#64748b;margin-top:1px}
+#war-sheet .ws-d{font-size:13px;color:#475569;margin-top:2px;font-variant-numeric:tabular-nums}
+#war-sheet .ws-d .no{color:#b91c1c;font-weight:700}
+#war-sheet .ws-d .ok{color:#15803d}
+#war-sheet .ws-empty{padding:24px 16px;font-size:15px;color:#475569}
+#sv-import-done-badge{display:none!important}
+/* ---- 手機卡片（一個單位一張卡） ---- */
+/* 卡片排成 grid：手機直拿一欄、寬一點（橫拿／平板）自動兩欄以上；全處／全所那張、說明列、路徑列橫跨整列 */
+#war-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;padding:10px 10px 24px;color:#0f172a;align-items:start}
+#war-cards>:not(.wc),#war-cards>.wc.sum{grid-column:1/-1}
+#war-cards .wc-pills{display:flex;gap:6px}
+#war-cards .wc-pills button{flex:1 1 auto;min-width:0;padding:8px 4px;font-size:14px;font-weight:700;border:1px solid #cbd5e1;border-radius:18px;background:#fff;color:#334155;white-space:nowrap;cursor:pointer}
+#war-cards .wc-pills button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+#war-cards .wc-bar2{display:flex;align-items:center;gap:8px;font-size:14px;color:#334155;flex-wrap:wrap}
+#war-cards .wc-bar2 label{margin-left:auto;display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
+#war-cards .wc-bar2 input{width:20px;height:20px}
+#war-cards .wc-crumb{font-size:15px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+#war-cards .wc-crumb a{color:#1d4ed8;font-weight:700;text-decoration:underline;cursor:pointer;padding:4px 0}
+#war-cards .wc-crumb span{color:#94a3b8}
+#war-cards .wc{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
+#war-cards .wc.sum{border-color:#93c5fd;background:#f8fbff}
+#war-cards .wc-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#war-cards .wc-name{font-size:17px;font-weight:800;flex:1;min-width:0}
+#war-cards .wc-name[data-wdrill]{color:#1d4ed8;cursor:pointer}
+#war-cards .wc-n{font-size:14px;color:#475569;text-decoration:underline;cursor:pointer;white-space:nowrap;padding:4px 0}
+#war-cards .wc-lag{font-size:13px;font-weight:700;color:#fff;background:#dc2626;border-radius:10px;padding:2px 8px;white-space:nowrap}
+#war-cards .wc-l{display:grid;grid-template-columns:2.5em 2.3em 1fr auto;align-items:center;gap:6px;padding:4px 0;font-size:14px}
+#war-cards .wc-grp+.wc-grp{border-top:1px solid #f1f5f9}
+#war-cards .wc-chn{font-weight:800;color:#1e3a8a;white-space:nowrap;font-size:14px}
+#war-cards a.wc-chn{cursor:pointer;text-decoration:underline;text-decoration-color:#bfdbfe;text-underline-offset:3px}
+#war-cards .wc-lab{color:#334155;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#war-cards .wc-track{position:relative;height:12px;background:#e2e8f0;border-radius:6px;overflow:hidden}
+#war-cards .wc-track i{position:absolute;left:0;top:0;bottom:0;background:#4ade80;border-radius:6px}
+#war-cards .wc-track u{position:absolute;top:-2px;bottom:-2px;width:2px;background:#0f172a}
+#war-cards .wc-v{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
+/* 每行同一組欄：通路｜項目｜進度條｜已達｜未達（固定寬、靠右，數字上下對齊） */
+#war-cards .wc-l:not(.wc-g){grid-template-columns:2.5em 2.3em 1fr 4.7em 6em}
+#war-cards a.wc-u{padding-left:10px!important}
+#war-cards .wc-g{grid-template-columns:2.5em 2.3em 1fr 4.4em}
+/* 格內：「已達／未達」靠左、數字靠右、箭頭固定佔一格（0 時隱形但留位），上下一定切齊 */
+#war-cards .wc-v{display:flex;align-items:baseline;gap:4px}
+#war-cards a.wc-v{font-size:13px;padding:4px 0}
+#war-cards .wc-v span{flex:0 0 auto}
+#war-cards .wc-v b{flex:1 1 auto;text-align:right;font-variant-numeric:tabular-nums}
+#war-cards .wc-v em{flex:0 0 .6em;font-style:normal;text-align:right}
+#war-cards a.wc-d b{font-weight:400}
+#war-cards a.wc-u.zero em{visibility:hidden}
+#war-cards .wc-g .wc-v{justify-content:flex-end}
+#war-cards a.wc-d{color:#166534}
+#war-cards a.wc-u.bad{color:#b91c1c;font-weight:800}
+#war-cards a.wc-u.zero{color:#64748b}
+#war-cards .wc.sum{max-width:none}
+#war-cards .s-bad .wc-track{background:#fee2e2}
+#war-cards .wc-lag.warn{background:#d97706}
+#war-cards .wc-v a{cursor:pointer;padding:4px 2px;color:#166534}
+#war-cards .wc-v a.bad{color:#b91c1c;font-weight:800}
+#war-cards .wc-v a.zero{color:#64748b}
+#war-cards .wc-x{font-size:12px;color:#64748b;margin-top:2px}
+#war-cards .wc-x a{cursor:pointer;text-decoration:underline;margin-right:10px}
+#war-cards .wc-g{cursor:pointer}
+#war-cards .wc-g .wc-v{font-weight:800;min-width:3.6em;text-align:right}
+#war-cards .s-done i{background:#0d9488}#war-cards .s-ok i{background:#93c5fd}#war-cards .s-warn i{background:#fcd34d}#war-cards .s-bad i{background:#fca5a5}
+#war-cards .s-done .wc-v{color:#0f766e}#war-cards .s-warn .wc-v{color:#b45309}#war-cards .s-bad .wc-v{color:#b91c1c}
+#war-cards .wc-empty{font-size:15px;color:#475569;padding:16px 4px}
+@media(max-width:768px){
+  /* 手機：拿掉最上面的儀表板導覽列；關閉鈕也收掉（關掉會跑到手機上用不到的主表，回不來） */
+  #app>.header,#overview-close-btn{display:none!important}
+  /* 藍色標題區縮成兩行：①標題＋月份 ②達成統計／進度總覽＋主要通路／全部店家 */
+  .overview-panel .raw-modal-header{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:8px!important;padding:10px 12px!important;height:auto!important;min-height:0!important}
+  .overview-panel .ov-title-group,.overview-panel .ov-header-controls{display:contents!important}
+  .overview-panel .raw-modal-header h3{order:1;margin:0!important;font-size:18px!important;white-space:nowrap}
+  .overview-panel .ov-month-nav{order:2;margin-left:auto!important}
+  .overview-panel .ov-view-tabs{order:3;margin:0!important}
+  .overview-panel .ov-scope-group{order:4;margin-left:auto!important}
+  .overview-panel .ov-warn{order:5;flex-basis:100%}
+  .overview-panel .ov-hint,.overview-panel .ov-month-label{display:none!important}
+  .overview-panel .ov-view-btn,.overview-panel .ov-scope-btn{font-size:14px!important;padding:6px 10px!important;white-space:nowrap}
+  /* 通路一排，左右滑 */
+  .overview-panel .ov-tab-bar{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .overview-panel .ov-tab-btn{flex:0 0 auto}
+  /* 進度總覽上方那段長說明在手機上佔掉半個畫面 */
+  .overview-panel .ovb-line>span:last-child{display:none}
+  /* 進度總覽：單位欄從 13rem 縮窄、縮排變小，進度格才看得到 */
+  .overview-panel .ovb-t colgroup col:first-child{width:6.5rem!important}
+  .overview-panel .ovb-t colgroup col:nth-child(2){width:3rem!important}
+  .overview-panel .ovb-t th.ovb-h1,.overview-panel .ovb-t .ovb-s{left:6.5rem!important}
+  .overview-panel .ovb-r .ovb-lab{padding-left:.4rem!important;text-align:left!important;white-space:normal!important}
+  .overview-panel .ovb-r.l2 .ovb-lab{padding-left:.6rem!important}
+  .overview-panel .ovb-r.l3 .ovb-lab{padding-left:1rem!important}
+  .overview-panel .ovb-sub{display:none}
+  /* 手機：原本的寬表格不顯示，改看卡片（#war-cards）；外框留白縮小 */
+  #overview-body>:not(#war-cards):not(.ov-loading){display:none!important}
+  #overview-body{padding:0!important}
+  .page-host{padding:0!important}
+  .overview-panel{margin:0!important;border-radius:0!important;border:0!important}
+}
+</style>
+<div id="cloud"><div class="box">
+<b style="font-size:19px">📊 訪頻追追追</b>
+<div id="cl-pick" hidden>
+<div class="hint">要看哪個範圍？範圍越小，手機讀得越快</div>
+<label><span>營業處</span><select id="cl-br"></select></label>
+<label id="cl-of-row" hidden><span>營業所</span><select id="cl-of"></select></label>
+<label id="cl-st-row" hidden><span>人員</span><select id="cl-st"></select></label>
+<button type="button" id="cl-go">開始讀取</button>
+</div>
+<div id="cl-msg">準備中…</div>
+<button type="button" id="cl-retry" hidden>重新讀取</button>
+<button type="button" id="cl-cancel" class="sub" hidden>✕ 取消，重選範圍</button>
+<a class="sub" href="index.html">← 回首頁</a>
+</div></div>
+<!-- @@開頁就要看到 結束 -->
 
 <!-- 載入與處理遮罩 -->
 <div id="overlay" class="overlay hidden">
@@ -14802,167 +14967,6 @@ svExportOpen=function(){
 };
 document.title='訪頻追追追';})();
 </script>
-<style id="cloud-css">
-#cloud{position:fixed;inset:0;z-index:8000;background:#eef2f7;display:flex;align-items:center;justify-content:center;padding:16px}
-#cloud.off{display:none}
-#cloud .box{background:#fff;color:#0f172a;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.15);padding:20px;width:100%;max-width:420px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px}
-#cloud button,#cloud a{padding:12px;font-size:16px;font-weight:700;border-radius:8px;border:1px solid #1d4ed8;background:#1d4ed8;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
-#cloud button:disabled{opacity:.5;cursor:default}
-#cloud .sub{background:#fff;color:#1d4ed8}
-#cl-pick{display:flex;flex-direction:column;gap:10px}
-#cl-pick[hidden]{display:none}
-#cl-pick .hint{font-size:14px;color:#1e3a8a}
-#cl-pick label{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#0f172a}
-#cl-pick label span{flex:0 0 4em}
-/* 儀表板共用樣式把 select 高度鎖 26px，這裡要蓋掉，不然 iPhone 上字被切掉一半 */
-#cl-pick select{flex:1;min-width:0;height:auto!important;min-height:44px;line-height:1.3!important;padding:8px 10px!important;font-size:17px!important;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a}
-/* 表頭第二列「店數／已達…」的固定位置是照電腦版第一列高度寫死的（37.6px），手機上會蓋住第一筆資料：訪頻追追追表頭不上下固定 */
-.overview-panel thead th{top:auto!important}
-#cl-pick label[hidden]{display:none}
-#cl-msg{font-size:15px;white-space:pre-line;font-variant-numeric:tabular-nums}
-#cl-msg:empty{display:none}
-/* 資料時間：標題下一行小灰字；只有超過 24 小時沒更新、或讀不到更新時間才變紅 */
-#war-stamp{font-size:13px;color:#475569;padding:6px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;line-height:1.5}
-#war-stamp.bad{color:#b91c1c;font-weight:700;background:#fef2f2}
-#war-stamp a{color:#1d4ed8;text-decoration:underline;margin-left:8px;font-weight:700;white-space:nowrap}
-/* 💬 LINE：複製純文字（LINE 綠，實心才看得出是按鈕） */
-.war-line{margin-left:10px;padding:7px 14px;font-size:14px;font-weight:800;border:0;border-radius:18px;background:#06c755;color:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)}
-.war-line:hover{background:#05b34c}
-#war-sheet .war-line{flex:0 0 auto;margin:0;height:38px;padding:0 14px}
-#war-line-btn{display:none}   /* 桌機用右上角那顆 */
-@media(max-width:768px){
-  /* 手機：固定在右下角，卡片滑到哪都按得到；店家清單打開時清單自己有一顆，這顆收起來 */
-  #war-line-btn{display:inline-block;position:fixed;right:14px;bottom:18px;z-index:8500;margin:0;padding:12px 18px;font-size:16px;border-radius:26px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
-  body:has(#war-sheet) #war-line-btn{display:none}
-  #war-cards{padding-bottom:84px}   /* 滑到底時最後一張卡不被右下角按鈕蓋住 */
-}
-/* 選了處／所／人：只有一個處（合計＝處那行）、一個所（處那行＝所那行）……重複的那幾行不顯示 */
-.war-sc-b .ov-row-total,.war-sc-o .ov-row-total,.war-sc-s .ov-row-total,.war-sc-o .ov-row-branch,.war-sc-s .ov-row-branch,.war-sc-s .ov-row-office{display:none}
-.war-sc-b #ovb-b,.war-sc-o #ovb-b,.war-sc-s #ovb-b{display:none}
-.war-sc-b .ovb-r.l0,.war-sc-o .ovb-r.l0,.war-sc-s .ovb-r.l0,.war-sc-o .ovb-r.l1,.war-sc-s .ovb-r.l1,.war-sc-s .ovb-r.l2{display:none}
-/* 點數字：從下方滑出店家清單 */
-#war-sheet{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center}
-#war-sheet .ws-box{background:#fff;color:#0f172a;width:100%;max-width:640px;max-height:82vh;border-radius:14px 14px 0 0;display:flex;flex-direction:column;box-shadow:0 -6px 24px rgba(0,0,0,.2)}
-#war-sheet .ws-h{display:flex;align-items:center;gap:8px;padding:12px 12px 10px 16px;border-bottom:1px solid #e2e8f0}
-#war-sheet .ws-h b{flex:1;font-size:16px;line-height:1.35}
-#war-sheet .ws-h small{display:block;font-size:13px;color:#64748b;font-weight:400}
-#war-sheet .ws-x{flex:0 0 44px;height:44px;border:0;border-radius:22px;background:#f1f5f9;font-size:20px;color:#334155;cursor:pointer}
-#war-sheet .ws-list{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 0 16px}
-#war-sheet .ws-g{position:sticky;top:0;background:#eef2ff;color:#1e3a8a;font-size:14px;font-weight:700;padding:6px 16px}
-#war-sheet .ws-r{padding:8px 16px;border-bottom:1px solid #f1f5f9}
-#war-sheet .ws-t{display:flex;align-items:baseline;gap:8px}
-#war-sheet .ws-n{font-size:15px;font-weight:700;flex:1;min-width:0}
-#war-sheet .ws-lv{flex:0 0 auto;font-size:13px;font-weight:700;color:#1e3a8a;background:#eef2ff;border-radius:6px;padding:1px 8px}
-#war-sheet .ws-m{font-size:13px;color:#64748b;margin-top:1px}
-#war-sheet .ws-d{font-size:13px;color:#475569;margin-top:2px;font-variant-numeric:tabular-nums}
-#war-sheet .ws-d .no{color:#b91c1c;font-weight:700}
-#war-sheet .ws-d .ok{color:#15803d}
-#war-sheet .ws-empty{padding:24px 16px;font-size:15px;color:#475569}
-#sv-import-done-badge{display:none!important}
-/* ---- 手機卡片（一個單位一張卡） ---- */
-/* 卡片排成 grid：手機直拿一欄、寬一點（橫拿／平板）自動兩欄以上；全處／全所那張、說明列、路徑列橫跨整列 */
-#war-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;padding:10px 10px 24px;color:#0f172a;align-items:start}
-#war-cards>:not(.wc),#war-cards>.wc.sum{grid-column:1/-1}
-#war-cards .wc-pills{display:flex;gap:6px}
-#war-cards .wc-pills button{flex:1 1 auto;min-width:0;padding:8px 4px;font-size:14px;font-weight:700;border:1px solid #cbd5e1;border-radius:18px;background:#fff;color:#334155;white-space:nowrap;cursor:pointer}
-#war-cards .wc-pills button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
-#war-cards .wc-bar2{display:flex;align-items:center;gap:8px;font-size:14px;color:#334155;flex-wrap:wrap}
-#war-cards .wc-bar2 label{margin-left:auto;display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
-#war-cards .wc-bar2 input{width:20px;height:20px}
-#war-cards .wc-crumb{font-size:15px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-#war-cards .wc-crumb a{color:#1d4ed8;font-weight:700;text-decoration:underline;cursor:pointer;padding:4px 0}
-#war-cards .wc-crumb span{color:#94a3b8}
-#war-cards .wc{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
-#war-cards .wc.sum{border-color:#93c5fd;background:#f8fbff}
-#war-cards .wc-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-#war-cards .wc-name{font-size:17px;font-weight:800;flex:1;min-width:0}
-#war-cards .wc-name[data-wdrill]{color:#1d4ed8;cursor:pointer}
-#war-cards .wc-n{font-size:14px;color:#475569;text-decoration:underline;cursor:pointer;white-space:nowrap;padding:4px 0}
-#war-cards .wc-lag{font-size:13px;font-weight:700;color:#fff;background:#dc2626;border-radius:10px;padding:2px 8px;white-space:nowrap}
-#war-cards .wc-l{display:grid;grid-template-columns:2.5em 2.3em 1fr auto;align-items:center;gap:6px;padding:4px 0;font-size:14px}
-#war-cards .wc-grp+.wc-grp{border-top:1px solid #f1f5f9}
-#war-cards .wc-chn{font-weight:800;color:#1e3a8a;white-space:nowrap;font-size:14px}
-#war-cards a.wc-chn{cursor:pointer;text-decoration:underline;text-decoration-color:#bfdbfe;text-underline-offset:3px}
-#war-cards .wc-lab{color:#334155;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#war-cards .wc-track{position:relative;height:12px;background:#e2e8f0;border-radius:6px;overflow:hidden}
-#war-cards .wc-track i{position:absolute;left:0;top:0;bottom:0;background:#4ade80;border-radius:6px}
-#war-cards .wc-track u{position:absolute;top:-2px;bottom:-2px;width:2px;background:#0f172a}
-#war-cards .wc-v{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
-/* 每行同一組欄：通路｜項目｜進度條｜已達｜未達（固定寬、靠右，數字上下對齊） */
-#war-cards .wc-l:not(.wc-g){grid-template-columns:2.5em 2.3em 1fr 4.7em 6em}
-#war-cards a.wc-u{padding-left:10px!important}
-#war-cards .wc-g{grid-template-columns:2.5em 2.3em 1fr 4.4em}
-/* 格內：「已達／未達」靠左、數字靠右、箭頭固定佔一格（0 時隱形但留位），上下一定切齊 */
-#war-cards .wc-v{display:flex;align-items:baseline;gap:4px}
-#war-cards a.wc-v{font-size:13px;padding:4px 0}
-#war-cards .wc-v span{flex:0 0 auto}
-#war-cards .wc-v b{flex:1 1 auto;text-align:right;font-variant-numeric:tabular-nums}
-#war-cards .wc-v em{flex:0 0 .6em;font-style:normal;text-align:right}
-#war-cards a.wc-d b{font-weight:400}
-#war-cards a.wc-u.zero em{visibility:hidden}
-#war-cards .wc-g .wc-v{justify-content:flex-end}
-#war-cards a.wc-d{color:#166534}
-#war-cards a.wc-u.bad{color:#b91c1c;font-weight:800}
-#war-cards a.wc-u.zero{color:#64748b}
-#war-cards .wc.sum{max-width:none}
-#war-cards .s-bad .wc-track{background:#fee2e2}
-#war-cards .wc-lag.warn{background:#d97706}
-#war-cards .wc-v a{cursor:pointer;padding:4px 2px;color:#166534}
-#war-cards .wc-v a.bad{color:#b91c1c;font-weight:800}
-#war-cards .wc-v a.zero{color:#64748b}
-#war-cards .wc-x{font-size:12px;color:#64748b;margin-top:2px}
-#war-cards .wc-x a{cursor:pointer;text-decoration:underline;margin-right:10px}
-#war-cards .wc-g{cursor:pointer}
-#war-cards .wc-g .wc-v{font-weight:800;min-width:3.6em;text-align:right}
-#war-cards .s-done i{background:#0d9488}#war-cards .s-ok i{background:#93c5fd}#war-cards .s-warn i{background:#fcd34d}#war-cards .s-bad i{background:#fca5a5}
-#war-cards .s-done .wc-v{color:#0f766e}#war-cards .s-warn .wc-v{color:#b45309}#war-cards .s-bad .wc-v{color:#b91c1c}
-#war-cards .wc-empty{font-size:15px;color:#475569;padding:16px 4px}
-@media(max-width:768px){
-  /* 手機：拿掉最上面的儀表板導覽列；關閉鈕也收掉（關掉會跑到手機上用不到的主表，回不來） */
-  #app>.header,#overview-close-btn{display:none!important}
-  /* 藍色標題區縮成兩行：①標題＋月份 ②達成統計／進度總覽＋主要通路／全部店家 */
-  .overview-panel .raw-modal-header{display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:8px!important;padding:10px 12px!important;height:auto!important;min-height:0!important}
-  .overview-panel .ov-title-group,.overview-panel .ov-header-controls{display:contents!important}
-  .overview-panel .raw-modal-header h3{order:1;margin:0!important;font-size:18px!important;white-space:nowrap}
-  .overview-panel .ov-month-nav{order:2;margin-left:auto!important}
-  .overview-panel .ov-view-tabs{order:3;margin:0!important}
-  .overview-panel .ov-scope-group{order:4;margin-left:auto!important}
-  .overview-panel .ov-warn{order:5;flex-basis:100%}
-  .overview-panel .ov-hint,.overview-panel .ov-month-label{display:none!important}
-  .overview-panel .ov-view-btn,.overview-panel .ov-scope-btn{font-size:14px!important;padding:6px 10px!important;white-space:nowrap}
-  /* 通路一排，左右滑 */
-  .overview-panel .ov-tab-bar{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
-  .overview-panel .ov-tab-btn{flex:0 0 auto}
-  /* 進度總覽上方那段長說明在手機上佔掉半個畫面 */
-  .overview-panel .ovb-line>span:last-child{display:none}
-  /* 進度總覽：單位欄從 13rem 縮窄、縮排變小，進度格才看得到 */
-  .overview-panel .ovb-t colgroup col:first-child{width:6.5rem!important}
-  .overview-panel .ovb-t colgroup col:nth-child(2){width:3rem!important}
-  .overview-panel .ovb-t th.ovb-h1,.overview-panel .ovb-t .ovb-s{left:6.5rem!important}
-  .overview-panel .ovb-r .ovb-lab{padding-left:.4rem!important;text-align:left!important;white-space:normal!important}
-  .overview-panel .ovb-r.l2 .ovb-lab{padding-left:.6rem!important}
-  .overview-panel .ovb-r.l3 .ovb-lab{padding-left:1rem!important}
-  .overview-panel .ovb-sub{display:none}
-  /* 手機：原本的寬表格不顯示，改看卡片（#war-cards）；外框留白縮小 */
-  #overview-body>:not(#war-cards):not(.ov-loading){display:none!important}
-  #overview-body{padding:0!important}
-  .page-host{padding:0!important}
-  .overview-panel{margin:0!important;border-radius:0!important;border:0!important}
-}
-</style>
-<div id="cloud"><div class="box">
-<b style="font-size:19px">📊 訪頻追追追</b>
-<div id="cl-pick" hidden>
-<div class="hint">要看哪個範圍？範圍越小，手機讀得越快</div>
-<label><span>營業處</span><select id="cl-br"></select></label>
-<label id="cl-of-row" hidden><span>營業所</span><select id="cl-of"></select></label>
-<label id="cl-st-row" hidden><span>人員</span><select id="cl-st"></select></label>
-<button type="button" id="cl-go">開始讀取</button>
-</div>
-<div id="cl-msg">讀取雲端資料中…</div>
-<button type="button" id="cl-retry" hidden>重新讀取</button>
-<a class="sub" href="index.html">← 回首頁</a>
-</div></div>
 <script>
 /* 讀雲端的程式（找月份、下載、核對、資料時間）只有一份，在儀表板「@@模組：雲端讀取」（v619 起，儀表板入口的「☁ 讀雲端」也用它）；
    這裡只管訪頻追追追自己的畫面：選範圍、標題下的資料時間、手機卡片、下方滑出清單。
@@ -15289,22 +15293,27 @@ async function load(){
     try{saved=JSON.parse(localStorage.getItem(SCOPE_KEY)||'null');repickNow=sessionStorage.getItem('war-repick')==='1';sessionStorage.removeItem('war-repick')}catch(e){}
     const sc=(saved&&!repickNow)?saved:await showPicker(months,saved||{b:'',o:'',s:''});
     try{localStorage.setItem(SCOPE_KEY,JSON.stringify(sc))}catch(e){}
+    /* 選好（或記住的）範圍開始讀之後，隨時可以取消重選：重新整理頁面＝下載、計算全部停掉，記憶體也放掉，回到選單（使用者 2026-12-15） */
+    $('cl-cancel').hidden=false;
     const t1=performance.now();let done=0,all=0;const show=()=>msg('範圍：'+scopeText(sc)+'\n下載資料 '+done+'/'+all+'（'+months.join('、')+'）\n已經過 '+sec(t1));
     timer=setInterval(show,500);
     /* 依範圍下載（工作管理怎麼補別處人員的打卡，見儀表板 svCloudWork 的說明） */
     const files=await svCloudFiles(months,sc,(k,n)=>{done=k;all=n;show()});
     clearInterval(timer);const tDown=sec(t1),t2=performance.now();
     window.__warScope=sc;document.body.classList.add('war-sc-'+(sc.s?'s':sc.o?'o':sc.b?'b':'all'));
-    $('cloud').classList.add('off');await processFiles(files);
+    msg('範圍：'+scopeText(sc)+'\n計算中…');await new Promise(r=>setTimeout(r,50));   /* 先畫出「計算中」再開始算 */
+    await processFiles(files);
+    $('cl-cancel').hidden=true;$('cloud').classList.add('off');
     const time='找月份 '+tFind+'｜下載 '+tDown+'｜計算 '+sec(t2);
     showStamp(months,await stampP,sc);
     const codes=new Set(rawCustomerAll.map(r=>r.code)),hit=workLogs.filter(r=>codes.has(r.code)).length;
     /* 算完就放掉兩份客戶原始資料（約 13 萬筆×2）：訪頻追追追只用算好的 validStores／通路分組；用到它們的業務員日誌等功能已刪 */
     rawCustomer=[];rawCustomerAll=[];
     window.cloudMatch={hit,total:workLogs.length,months,time,scope:sc};
-  }catch(e){clearInterval(timer);$('cloud').classList.remove('off');msg('⚠️ '+e.message);$('cl-retry').hidden=false}
+  }catch(e){clearInterval(timer);$('cloud').classList.remove('off');$('cl-cancel').hidden=true;msg('⚠️ '+e.message);$('cl-retry').hidden=false}
 }
 $('cl-retry').onclick=load;
+$('cl-cancel').onclick=repick;
 window.addEventListener('load',load);
 })();
 </script>
