@@ -15,6 +15,8 @@ Google試算表/看板的動作。所有資料與動作都透過一個 Google Ap
   - GET  ?action=getTasks            → 取得任務清單。回傳 json.data 為
     陣列，每個任務物件可能含 name / targetId / dateText / updatedAt /
     dataType / boardType / _originalIndex 等欄位。
+  - 2026-12-15：接新處理中心時，回覆帶 relayOffline 就代表「只是排隊」，按鈕改成每 10 秒問 getTasks，
+    真的寫完（state 空白、doneAt 晚於按下）才顯示完成；電腦離線、業務王沒登入、失敗、6 分鐘沒好都直接講。
   - POST { action:'syncTask', index } → 觸發後端對該任務執行同步動作，
     index 對應任務的 _originalIndex（後端原始順序），不是畫面顯示順序。
 - 載入後會先過濾掉 targetId 為空的任務，留下的存在全域陣列 tasks[]，
@@ -978,6 +980,28 @@ Google試算表/看板的動作。所有資料與動作都透過一個 Google Ap
           body: JSON.stringify({ action: 'syncTask', index: task._originalIndex, from: '同步中心' })   // from：被擋排進代抓時，外掛顯示是從這裡按的
         });
         const json = await res.json();
+        if (!json.ok) throw new Error(json.message || '同步失敗');
+
+        // 新中心（2026-12-15）：按了只是排隊，要等管理者電腦上的 Chrome 外掛下載、寫完才算完成
+        if ('relayOffline' in json) {
+          if (json.relayOffline) throw new Error('下載用的電腦沒開，已排隊，開機後會自動補');
+          msgEl.textContent = '排隊中…';
+          const LIMIT = 6 * 60000;
+          for (;;) {
+            await new Promise(r => setTimeout(r, 10000));
+            let g;
+            try { g = await (await fetch(GAS_URL + '?action=getTasks')).json(); } catch (_) { g = null; }
+            const t = g && (g.data || []).find(x => x.name === task.name);
+            if (t) {
+              if (t.state === '失敗') throw new Error(t.msg || '下載失敗');
+              if (/沒登入/.test(t.msg || '')) throw new Error('業務王沒登入，登入後會自動補');
+              if (!t.state && t.doneAt >= startTime - 60000) break;
+              if (g.relayOffline) throw new Error('下載用的電腦沒開，已排隊，開機後會自動補');
+              msgEl.textContent = t.state === '已收到' ? '寫入中…' : t.state === '處理中' ? '下載中…' : '排隊中…';
+            }
+            if (Date.now() - startTime > LIMIT) throw new Error('還在排隊，稍後重新整理再看');
+          }
+        }
         clearInterval(timer);
         const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
 
@@ -1004,7 +1028,7 @@ Google試算表/看板的動作。所有資料與動作都透過一個 Google Ap
         barEl.classList.remove('pulse');
         barEl.style.width = '100%';
         barEl.style.background = STATUS_COLOR.danger;
-        msgEl.textContent = '❌ 同步失敗';
+        msgEl.textContent = '❌ ' + String(e.message || '同步失敗').slice(0, 24);
         timeEl.textContent = `${elapsed} 秒`;
         btn.className = 'btn-sync done-err';
         btn.textContent = '❌ 重試';
