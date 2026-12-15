@@ -2,6 +2,11 @@
 ================================================================================
   ⚠️ 給下一位維護者／AI 助手：請先讀這一段，再往下看完整說明
 ================================================================================
+  【2026-12-15 接新處理中心】🔄 按了只是排隊（管理者電腦上的 Chrome 外掛約 2 分鐘來接一次），
+  所以按鈕改成問新中心 getTasks 的 state／doneAt，真的寫完才 ✅，依序顯示排隊中／下載中／寫入中；
+  外掛離線（relayOffline）、業務王沒登入、失敗都直接講，6 分鐘沒好就停止等待。
+  上方加「下載電腦在線／離線」燈（updateRelayLight，每分鐘重問）。舊中心沒有這些欄位時照舊。
+
   【2026-07-09 效能優化紀錄（共四輪）】這四輪改動的目標只有一個：讓入口
   頁「渲染很久」的問題變快，沒有動任何業務邏輯（登入、頁面對照、卡片
   分組、更新按鈕的行為都完全沒變）。如果你接下來要繼續改這個檔案，
@@ -345,6 +350,12 @@ body{background:var(--bg);color:var(--text);min-height:100vh;}
   display:inline-flex;align-items:center;gap:4px;white-space:nowrap;
 }
 .tb-sync-link:hover{background:var(--primary);color:#fff;}
+/* 下載電腦在線燈：🔄 要靠管理者電腦上的 Chrome 外掛下載，離線時按了只會排隊 */
+.tb-relay{font-size:12px;color:var(--sub);display:inline-flex;align-items:center;gap:5px;white-space:nowrap;cursor:help;}
+.tb-relay::before{content:'';width:9px;height:9px;border-radius:50%;background:#b8b8b8;flex-shrink:0;}
+.tb-relay.on{color:#2f7a45;}
+.tb-relay.on::before{background:#2fb35a;box-shadow:0 0 0 3px rgba(47,179,90,.18);}
+@media(max-width:640px){ .tb-relay .tb-relay-more{display:none;} }
 
 /* ── Sync Modal ── */
 #sync-modal-overlay{
@@ -443,7 +454,8 @@ body{background:var(--bg);color:var(--text);min-height:100vh;}
   display:flex;align-items:center;gap:6px;
 }
 .proj-sync-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.proj-sync-status{font-size:10px;color:var(--primary-d);font-weight:700;flex-shrink:0;}
+/* 按 🔄 後的進度／提示：12px（主管看得清楚）；字多時可以縮、換行，不把按鈕擠出卡片 */
+.proj-sync-status{font-size:12px;color:var(--primary-d);font-weight:700;flex-shrink:1;min-width:0;line-height:1.3;}
 .proj-update-btn{
   flex-shrink:0;width:24px;height:24px;border-radius:50%;
   border:1.5px solid var(--primary);background:#fff;color:var(--primary-d);
@@ -497,6 +509,8 @@ body{background:var(--bg);color:var(--text);min-height:100vh;}
     right:32px;top:50%;transform:translateY(-50%);
     width:28px;height:28px;font-size:13px;
   }
+  /* 更新按鈕浮在右側，同步列的提示字不要鑽到按鈕底下 */
+  .proj-card:has(.proj-update-btn) .proj-sync{padding-right:32px;}
   /* 有更新按鈕的卡片，arrow 再右移一點 */
   .proj-card:has(.proj-update-btn) .proj-arrow{right:6px;}
   .proj-card:has(.proj-update-btn):hover .proj-arrow{right:4px;}
@@ -529,6 +543,7 @@ body{background:var(--bg);color:var(--text);min-height:100vh;}
 <div id="main-screen">
   <div id="topbar">
     <span id="tb-title">業務王看板</span>
+    <span id="tb-relay" class="tb-relay" hidden></span>
     <button class="tb-sync-link" onclick="openSyncModal()" title="開啟同步中心">🔄 同步中心</button>
     <button class="tb-logout" onclick="doLogout()">登出</button>
   </div>
@@ -570,6 +585,29 @@ var _syncTaskOverride = {}; // 由 loadLoginConfig() 讀「同步對照」列填
 var _syncTasks = [];        // 同步後端回傳的完整任務清單（含 _originalIndex）
 var _syncTaskNames = {};    // 上面清單依名稱建的索引，方便快速查詢
 
+/* 下載電腦在線燈：新中心記著外掛最後一次來問的時間（relayAt），
+   超過 6 分鐘沒來＝relayOffline。舊中心沒有這兩個欄位，燈就不顯示。
+   頁面開著時每分鐘重問一次。 */
+function updateRelayLight(json){
+  var el = document.getElementById('tb-relay');
+  if(!el) return;
+  if(!json || !('relayOffline' in json)){ el.hidden = true; return; }
+  var on = !json.relayOffline, t = json.relayAt ? new Date(json.relayAt) : null;
+  var hhmm = t ? (t.getMonth()+1)+'/'+t.getDate()+' '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0') : '';
+  el.hidden = false;
+  el.className = 'tb-relay' + (on ? ' on' : '');
+  el.innerHTML = on ? '下載電腦在線'
+    : '下載電腦離線<span class="tb-relay-more">'+(hhmm ? '（最後 '+hhmm+'）' : '')+'</span>';
+  el.title = on
+    ? '按 🔄 後，約 2～3 分鐘會下載完成'
+    : '負責下載的電腦目前沒開或沒網路。現在按 🔄 會先排隊，等它上線後自動補'+(hhmm ? '\n最後連線：'+hhmm : '');
+}
+setInterval(function(){
+  if(document.hidden) return;
+  fetch(SYNC_GAS_URL + '?action=getTasks').then(function(r){ return r.json(); })
+    .then(updateRelayLight).catch(function(){});
+}, 60000);
+
 function fetchSyncTaskList(){
   return fetch(SYNC_GAS_URL + '?action=getTasks')
     .then(function(r){ return r.json(); })
@@ -577,6 +615,7 @@ function fetchSyncTaskList(){
       _syncTasks = (json && json.ok && json.data) || [];
       _syncTaskNames = {};
       _syncTasks.forEach(function(t){ _syncTaskNames[t.name] = t; });
+      updateRelayLight(json);
     })
     .catch(function(){
       /* 抓不到同步任務清單就安全降級：所有卡片一律不顯示「🔄 更新」
@@ -1149,6 +1188,7 @@ function syncOneTask(taskName){
     .then(function(r){ return r.json(); })
     .then(function(json){
       if(!json.ok) throw new Error(json.message||'更新失敗');
+      return json; /* 新中心會多給 relayOffline（負責下載的電腦沒連線） */
     })
     .catch(function(err){
       var msg = (err&&err.message)||'失敗';
@@ -1185,40 +1225,80 @@ function handleUpdateClick(btn, proj, taskNames){
     if(statusEl) statusEl.textContent = '同步中… '+secs+'s';
   }, 1000);
 
+  /* 收尾：icon＝按鈕上的符號，text＝同步列右側文字，ms＝多久後恢復 🔄 */
+  function finish(icon, text, ms, ok){
+    clearInterval(timerInterval);
+    btn.textContent = icon;
+    if(statusEl) statusEl.textContent = text;
+    if(!ok && textEl) textEl.textContent = prevText; /* 恢復舊時間 */
+    setTimeout(function(){
+      if(statusEl) statusEl.textContent = '';
+      if(ok) fetchOneSyncTime(proj);
+      btn.textContent = '🔄';
+      btn.title = '更新「'+taskNames.join('、')+'」資料';
+      btn.disabled = false;
+    }, ms);
+  }
+  var OFFLINE_TEXT = '⚠ 下載用的電腦沒開，開機後會自動補';
+
   Promise.allSettled(taskNames.map(syncOneTask))
     .then(function(results){
-      clearInterval(timerInterval);
       var failed = results
         .filter(function(r){ return r.status==='rejected'; })
         .map(function(r){ return r.reason&&r.reason.message||'失敗'; });
 
-      if(!failed.length){
-        var elapsed = ((Date.now()-startTs)/1000).toFixed(1);
-        btn.textContent = '✅';
-        if(statusEl) statusEl.textContent = '✅ '+elapsed+'s';
-        /* 點 5：1.5s 後重新讀取最新同步時間並刷新顯示 */
-        setTimeout(function(){
-          if(statusEl) statusEl.textContent = '';
-          fetchOneSyncTime(proj);
-          btn.textContent = '🔄';
-          btn.disabled = false;
-        }, 1500);
-        return;
-      }
-
       /* 只要有一個來源失敗，整體視為失敗；訊息裡列出哪幾個來源出錯，
          方便判斷是全部都掛掉還是只有其中一個（例如任務被改名）。 */
-      btn.textContent = '❌';
-      var msg = failed.join('；');
-      if(statusEl) statusEl.textContent = '❌ '+msg.slice(0,30);
-      if(textEl) textEl.textContent = prevText; /* 恢復舊時間 */
-      setTimeout(function(){
-        if(statusEl) statusEl.textContent = '';
-        btn.textContent = '🔄';
-        btn.title = '更新「'+taskNames.join('、')+'」資料';
-        btn.disabled = false;
-      }, 2500);
+      if(failed.length){ finish('❌', '❌ '+failed.join('；').slice(0,30), 2500, false); return; }
+
+      var replies = results.map(function(r){ return r.value||{}; });
+      /* 舊中心：回覆時已經下載完，照舊直接打勾 */
+      if(!replies.some(function(j){ return 'relayOffline' in j; })){
+        finish('✅', '✅ '+((Date.now()-startTs)/1000).toFixed(1)+'s', 1500, true);
+        return;
+      }
+      /* 新中心：按了只是排隊，要等電腦上的外掛下載、寫完才算完成。
+         負責下載的電腦沒連線就直接講，不讓人傻等（排好的隊會在它上線後自動補）。 */
+      if(replies.some(function(j){ return j.relayOffline; })){ finish('⚠️', OFFLINE_TEXT, 8000, false); return; }
+      waitUntilWritten();
     });
+
+  /* 每 10 秒問一次新中心：每份都「沒在跑、而且最後成功時間晚於按下的時間」才打勾 */
+  function waitUntilWritten(){
+    var LIMIT = 6*60000, STEP = 10000;
+    var label = '排隊中';
+    clearInterval(timerInterval);
+    timerInterval = setInterval(function(){
+      if(statusEl) statusEl.textContent = label+'… '+((Date.now()-startTs)/1000).toFixed(0)+'s';
+    }, 1000);
+    (function poll(){
+      fetch(SYNC_GAS_URL + '?action=getTasks')
+        .then(function(r){ return r.json(); })
+        .then(function(json){
+          updateRelayLight(json);
+          var list = (json && json.data) || [];
+          var mine = taskNames.map(function(n){
+            return list.filter(function(t){ return t.name===n; })[0] || {};
+          });
+          var bad = mine.filter(function(t){ return t.state==='失敗'; })[0];
+          if(bad){ finish('❌', '❌ '+(bad.msg||'下載失敗').slice(0,30), 4000, false); return; }
+          var login = mine.filter(function(t){ return /沒登入/.test(t.msg||''); })[0];
+          if(login){ finish('❌', '❌ 業務王沒登入（登入後會自動補）', 8000, false); return; }
+          if(mine.every(function(t){ return !t.state && t.doneAt >= startTs - 60000; })){
+            finish('✅', '✅ '+((Date.now()-startTs)/1000).toFixed(0)+'s', 1500, true); return;
+          }
+          if(json.relayOffline){ finish('⚠️', OFFLINE_TEXT, 8000, false); return; }
+          label = mine.some(function(t){ return t.state==='已收到'; }) ? '寫入中'
+                : mine.some(function(t){ return t.state==='處理中'; }) ? '下載中' : '排隊中';
+          if(Date.now()-startTs > LIMIT){ finish('⏳', '⏳ 還在排隊，稍後重新整理再看', 8000, false); return; }
+          setTimeout(poll, STEP);
+        })
+        .catch(function(){
+          if(Date.now()-startTs > LIMIT){ finish('⏳', '⏳ 還在排隊，稍後重新整理再看', 8000, false); return; }
+          setTimeout(poll, STEP);
+        });
+    })();
+  }
 }
 
 /* ══ 背景拉同步時間（修正②：加逾時，off 卡片不顯示讀取中） ══ */
