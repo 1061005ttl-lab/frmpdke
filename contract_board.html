@@ -1,7 +1,7 @@
 <!--
 ════════════════════════════════════════════════════════════
   contract_board.html ─ 品項達成型看板
-  版本：Ver. 1.0.7 ｜ 建立：2026-07-05 ｜ 最後更新：2026-07-16
+  版本：Ver. 1.1.0 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
 
 【這個檔案是什麼】
   單一 HTML 檔案，純前端 JS，透過 Google Sheets 的 gviz API 直接讀取
@@ -68,6 +68,14 @@
     ITEM_KEYS 常數需要同步改回對照表模式，目前先以全名直接比對。
 
 【版本紀錄】
+  1.1.0  2026-12-16  處／所／人員卡片內容改版（使用者：四格太籠統，大家
+                      習慣卡片、只看自己那張）：原本「總店數／已查核／
+                      未查核／達成率」四格，改成菸／啤酒／烈酒／系統店
+                      各一行（進度條＋已查／應查＋未查 n 或 ✓ 查完）；
+                      該範圍沒有店要查的品項不列；品項篩選選某一項時
+                      只列那一項；原口徑「全部品項查完 x / y 家」縮成
+                      卡片底部小字（選了單一品項或範圍內沒店時不顯示）。
+                      只改 buildLevelCard 顯示，計算不動。
   1.0.7  2026-07-16  新增操作手冊：另外撰寫獨立的「操作者操作手冊」網頁
                       文件（contract_board_manual.html，給前台操作人員看，
                       只講畫面操作步驟與按鈕功能，不講後端比對邏輯），並將
@@ -237,6 +245,18 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .stat-item.grp .stat-val { color:var(--green); }
 .stat-item.warn .stat-val { color:var(--red); }
 .stat-item.rate .stat-val { color:var(--primary); }
+/* 1.1.0：處／所／人員卡片內改成「每個品項一行」 */
+.it-row { display:grid; grid-template-columns:68px 1fr auto; align-items:center; gap:8px; padding:6px 0; border-top:1px solid rgba(0,0,0,.06); font-size:13px; }
+.it-row:first-of-type { border-top:none; }
+.it-row .it-nm { font-weight:700; white-space:nowrap; }
+.it-row .it-mid { font-variant-numeric:tabular-nums; font-size:12px; }
+.it-row .it-mid b { font-size:15px; }
+.it-bar { height:5px; border-radius:3px; background:rgba(0,0,0,.08); overflow:hidden; margin-bottom:3px; }
+.it-bar i { display:block; height:100%; background:var(--green); }
+.it-todo { background:var(--amber-bg); color:var(--amber); font-weight:700; border-radius:6px; padding:2px 7px; font-size:12px; white-space:nowrap; }
+.it-done { background:var(--green-bg); color:var(--green); font-weight:700; border-radius:6px; padding:2px 7px; font-size:12px; white-space:nowrap; }
+.it-whole { font-size:12px; opacity:.65; margin-top:6px; text-align:right; }
+.it-empty { font-size:12px; opacity:.6; padding:6px 0; }
 
 /* ── 店家 leaf 卡片：頂部沿用 .card 大卡風格，底下品項用小 chip 列出（品項數本來就少，chip 比再開一組 stat-item 更省空間且清楚） ── */
 .store-meta-line { font-size:11.5px; color:var(--sub); opacity:.8; margin:2px 0 10px; }
@@ -492,6 +512,7 @@ var P_AREA='營業處', P_OFFICE='營業所/課', P_CHANNEL='通路別', P_STORE
     P_STORENAME='店家', P_CODE='店家代碼', P_STAFF='業務員';
 /* 品項欄＝應達成清單來源，欄名已跟「處理層」分類欄用字對齊，直接比對，不需要對照表 */
 var ITEM_KEYS = ['菸','啤酒','烈酒','系統店'];
+var ITEM_ICONS = { '菸':'🚬', '啤酒':'🍺', '烈酒':'🥃', '系統店':'🏪' }; /* 1.1.0 卡片品項行用，純顯示 */
 
 /* 處理層欄名 */
 var R_CODE='店家代碼', R_CATEGORY='分類', R_DATE='日期', R_SOURCEREF='來源分頁+行數';
@@ -949,9 +970,25 @@ function renderSummary(all){
 function buildLevelCard(name, topLabel, rows, isOverall, onclickAttr, scopeArea, scopeOffice, scopeStaff){
   var total = rows.length;
   var complete = rows.filter(function(r){ return r._status.isComplete; }).length;
-  var incomplete = total - complete;
-  var rate = total ? Math.round(complete/total*1000)/10 : 0;
   var topText = isOverall ? '整體概況' : topLabel;
+  /* 1.1.0：依品項分別算 應查／已查（品項篩選選了某一項時只列那一項） */
+  var itemRows = '';
+  ITEM_KEYS.forEach(function(it){
+    if(FILTER.item!=='all' && FILTER.item!==it) return;
+    var need = 0, done = 0;
+    rows.forEach(function(r){
+      if(r.needed.indexOf(it)===-1) return;
+      need++;
+      if(r._status.collected.indexOf(it)!==-1) done++;
+    });
+    if(!need) return; /* 這個範圍沒有店要查這個品項，不列 */
+    var u = need - done;
+    itemRows += '<div class="it-row"><span class="it-nm">'+(ITEM_ICONS[it]||'')+' '+esc(it)+'</span>'
+      + '<div class="it-mid"><div class="it-bar"><i style="width:'+(done/need*100)+'%"></i></div><b>'+done+'</b> / '+need+'</div>'
+      + (u ? '<span class="it-todo">未查 '+u+'</span>' : '<span class="it-done">✓ 查完</span>')
+      + '</div>';
+  });
+  if(!itemRows) itemRows = '<div class="it-empty">沒有要查的店</div>';
   var styleAttr = onclickAttr ? '' : ' style="cursor:default;"';
   var sa = scopeArea ? esc(scopeArea).replace(/'/g,"\\'") : '';
   var so = scopeOffice ? esc(scopeOffice).replace(/'/g,"\\'") : '';
@@ -959,12 +996,9 @@ function buildLevelCard(name, topLabel, rows, isOverall, onclickAttr, scopeArea,
   var detailBtn = '<button class="card-detail-btn" onclick="event.stopPropagation();openLevelStoreDetail(\''+sa+'\',\''+so+'\',\''+ss+'\',\''+esc(name).replace(/'/g,"\\'")+'\')">📋 店家明細</button>';
   return '<div class="card'+(isOverall?' card-overall':'')+'"'+styleAttr+' '+(onclickAttr||'')+'>'
     + '<div class="card-top-inline">'+esc(topText)+' <span class="card-name-inline">'+esc(name)+'</span>'+detailBtn+'</div>'
-    + '<div class="stat-row">'
-    +   '<div class="stat-item"><div class="stat-label">總店數</div><div class="stat-val">'+total+'</div></div>'
-    +   '<div class="stat-item grp"><div class="stat-label">已查核</div><div class="stat-val">'+complete+'</div></div>'
-    +   '<div class="stat-item warn"><div class="stat-label">未查核</div><div class="stat-val">'+incomplete+'</div></div>'
-    +   '<div class="stat-item rate"><div class="stat-label">達成率</div><div class="stat-val">'+rate+'%</div></div>'
-    + '</div></div>';
+    + itemRows
+    + (FILTER.item==='all' && total ? '<div class="it-whole">全部品項查完 '+complete+' / '+total+' 家</div>' : '')
+    + '</div>';
 }
 /* 每一層卡片的「📋 店家明細」按鈕都走這支——不需要先鑽層到底才能看店家清單，
    直接依這張卡片代表的範圍（處／所／人員）重新算一次篩選結果，開 Pivot Dialog
