@@ -1,8 +1,9 @@
 <!--
 ════════════════════════════════════════════════════════════
   patrol_board.html ─ 節慶專案巡補頻次型看板
-  版本：Ver. 1.55.2 ｜ 建立：2026-07-20 ｜ 最後更新：2026-12-16
+  版本：Ver. 1.55.3 ｜ 建立：2026-07-20 ｜ 最後更新：2026-12-16
   （1.55.2：處理層「巡補日期」是純文字時也讀得到，見 _cellDateParts）
+  （1.55.3：手機單位導引記住上次選的營業處／所／業務員，見 openMobileGate）
 
 【檔案定位】
   ‧ 單一 HTML 檔案，純前端 JS，透過 gviz API 讀同一份試算表兩分頁，
@@ -2120,11 +2121,22 @@ function init(){
    額外多維護一份） ════ */
 var MOBILE_GATE = { area:'全部', office:'全部', staff:'全部' };
 function _isMobileViewport(){ return window.innerWidth <= 640; }
+/* 1.55.3：記住上次選的範圍（存在這支手機瀏覽器的 localStorage，依試算表分開
+   記），下次開預先選好；選項已不存在（例如人員調走）就退回「全部」。 */
+var MG_SAVE_KEY = 'patrol_gate_' + SHEET_ID;
+function _saveMobileGate(){
+  try{ localStorage.setItem(MG_SAVE_KEY, JSON.stringify(MOBILE_GATE)); }catch(e){}
+}
 function openMobileGate(){
+  var saved = {}; try{ saved = JSON.parse(localStorage.getItem(MG_SAVE_KEY) || '{}') || {}; }catch(e){}
   MOBILE_GATE = { area:'全部', office:'全部', staff:'全部' };
+  function has(sel, v){ return Array.prototype.some.call(document.getElementById(sel).options, function(o){ return o.value===v; }); }
   _buildMgAreaOptions();
+  if(saved.area && has('mg-area', saved.area)){ MOBILE_GATE.area = saved.area; document.getElementById('mg-area').value = saved.area; }
   _buildMgOfficeOptions();
+  if(MOBILE_GATE.area!=='全部' && saved.office && has('mg-office', saved.office)){ MOBILE_GATE.office = saved.office; document.getElementById('mg-office').value = saved.office; }
   _buildMgStaffOptions();
+  if(MOBILE_GATE.office!=='全部' && saved.staff && has('mg-staff', saved.staff)){ MOBILE_GATE.staff = saved.staff; document.getElementById('mg-staff').value = saved.staff; }
   document.getElementById('mobile-gate-overlay').classList.add('open');
 }
 function _closeMobileGate(){
@@ -2188,12 +2200,14 @@ function mgStaffChange(sel){
 /* 「略過」＝維持 FILTER 預設值（全部），跟原本進站行為完全一致 */
 function mobileGateSkip(){
   MOBILE_GATE = { area:'全部', office:'全部', staff:'全部' };
+  _saveMobileGate();
   _closeMobileGate();
   renderOverview();
 }
 /* 選「整體」按進入等同略過；選到具體營業處（可能還帶營業所／業務員）則
    直接寫回 FILTER 並跳過總覽頁，比照 openDetailFromOffice 直接進明細頁 */
 function mobileGateEnter(){
+  _saveMobileGate();
   _closeMobileGate();
   if(MOBILE_GATE.area==='全部'){
     renderOverview();

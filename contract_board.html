@@ -1,7 +1,7 @@
 <!--
 ════════════════════════════════════════════════════════════
   contract_board.html ─ 品項達成型看板
-  版本：Ver. 1.2.2 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
+  版本：Ver. 1.3.0 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
 
 【這個檔案是什麼】
   單一 HTML 檔案，純前端 JS，透過 Google Sheets 的 gviz API 直接讀取
@@ -68,6 +68,16 @@
     ITEM_KEYS 常數需要同步改回對照表模式，目前先以全名直接比對。
 
 【版本紀錄】
+  1.3.0  2026-12-16  載入加速＋手機先選單位（使用者：進看板都要等很久）。
+                      ①原本專案管理(GAS 約 3 秒)→單位名冊→店家名冊→處理層
+                      一個等一個（約 7～8 秒）；改成專案管理背景跑（設定存
+                      本機 localStorage，下次先用）、三份資料同時抓。②處理層
+                      只抓用得到的 A,B,G,J,L 五欄（3.6MB→約 1.8MB），欄位順序
+                      不符就退回抓整張。③手機（寬 ≤640）先抓單位名冊、跳出
+                      「要看哪個單位？」（記住上次選擇），只抓該處的店家名冊
+                      （where A＝處）與處理層（where B＝處 或空白；最後仍以
+                      店家代碼對名冊）；上方多「📍 換單位」，只抓一處時不顯示
+                      全台。
   1.2.2  2026-12-16  人員名稱去掉「-員編」；只有數字的人員代號補足 4 位
                       （名冊目前有 426／814／1016 三筆 → 0426／0814／1016）。
                       在讀名冊時一次處理（_cleanStaff），全站同步。
@@ -275,6 +285,18 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .it-row .it-mid { font-variant-numeric:tabular-nums; font-size:12px; }
 .it-row .it-mid b { font-size:15px; }
 .it-bar { height:5px; border-radius:3px; background:rgba(0,0,0,.08); overflow:hidden; margin-bottom:3px; }
+/* 1.3.0：手機先選單位（樣式參考 patrol 的 mobile-gate） */
+#scope-gate { display:none; position:fixed; inset:0; z-index:1000; background:rgba(240,237,230,.96); align-items:center; justify-content:center; padding:20px; }
+#scope-gate.open { display:flex; }
+#scope-gate-box { background:#fff; border:1px solid var(--border); border-radius:14px; width:100%; max-width:420px; padding:22px 20px; box-shadow:0 12px 30px rgba(0,0,0,.14); }
+#scope-gate-box h3 { font-size:17px; font-weight:800; margin:0 0 4px; }
+.sg-sub { font-size:13px; color:var(--sub); opacity:.8; margin:0 0 18px; line-height:1.6; }
+.sg-field { margin-bottom:14px; }
+.sg-field label { display:block; font-size:13px; font-weight:700; margin-bottom:5px; }
+.sg-field select { width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font-size:15px; font-family:inherit; background:#fff; color:var(--text); }
+.sg-field select:disabled { background:var(--bg); color:#bbb; }
+.sg-enter { width:100%; margin-top:6px; padding:12px; border:none; border-radius:9px; background:var(--primary); color:#fff; font-size:15px; font-weight:800; cursor:pointer; font-family:inherit; }
+.qn-btn.sg-change { border:1px solid var(--primary); color:var(--primary); background:#fff; }
 /* 1.2.0：個人層＝左邊彙總卡＋右邊店家小格 */
 .staff-leaf { display:grid; grid-template-columns:340px 1fr; gap:14px; align-items:start; }
 .staff-leaf .staff-leaf-card { grid-template-columns:1fr; margin-bottom:0; }
@@ -402,6 +424,17 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 <body>
 
 <div class="loading" id="loading">載入中…</div>
+
+<!-- 1.3.0 手機：進畫面先選營業處（記住上次的選擇），只抓那個處的資料 -->
+<div id="scope-gate">
+  <div id="scope-gate-box">
+    <h3>要看哪個單位？</h3>
+    <p class="sg-sub">只載入選的營業處，手機開比較快。下次會記得這次的選擇。</p>
+    <div class="sg-field"><label for="sg-area">營業處</label><select id="sg-area" onchange="sgAreaChange()"></select></div>
+    <div class="sg-field"><label for="sg-office">營業所/課</label><select id="sg-office"></select></div>
+    <button class="sg-enter" onclick="scopeGateEnter()">進入看板 →</button>
+  </div>
+</div>
 
 <div class="toolbar">
   <button class="back-btn" onclick="goBack()">← 返回</button>
@@ -582,6 +615,52 @@ function init(){
     document.getElementById('stage').innerHTML = '<div class="empty">⚠️ 缺少 sheetId 參數</div>';
     return;
   }
+  /* 1.3.0 載入加速：原本「專案管理(GAS，約 3 秒)→單位名冊→店家名冊→處理層」
+     一個等一個，約 7～8 秒。改成：專案管理在背景跑（上次讀到的設定存在本機，
+     先拿來用），資料三份同時抓；手機先選營業處，只抓那個處的資料。 */
+  _applyMgmtCache();
+  fetchMgmt();
+  if(_isPhone()){
+    showLoading();
+    fetchOrgSkeleton(function(){ hideLoading(); openScopeGate(); });
+  } else {
+    loadAll(null);
+  }
+}
+
+var MGMT_CACHE_KEY = 'contract_mgmt_' + SHEET_ID;
+var SCOPE = null;            /* 1.3.0 手機先選的範圍 {area, office}；null＝全台 */
+var _popSheetUsed = '';      /* 這次店家名冊實際用哪個分頁名抓的（專案管理晚到時比對用） */
+function _isPhone(){ return window.innerWidth <= 640; }
+function _gvizUrl(sheet, tq){
+  return 'https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/gviz/tq?tqx=out:json&headers=1&sheet='
+    + encodeURIComponent(sheet) + (tq ? '&tq=' + encodeURIComponent(tq) : '');
+}
+function _tqStr(s){ return String(s||'').replace(/'/g, ''); }
+function _setTitle(){
+  document.getElementById('tb-title').textContent = PROJ_NAME;
+  document.title = PROJ_NAME;
+}
+function _renderProjSel(onProjs){
+  if(!onProjs || onProjs.length <= 1) return;
+  var sel = document.getElementById('proj-sel');
+  sel.innerHTML = onProjs.map(function(p){
+    return '<option value="'+esc(p.id)+'"'+(p.id===SHEET_ID?' selected':'')+'>'+esc(p.name)+'</option>';
+  }).join('');
+  sel.style.display = '';
+}
+function _applyMgmtCache(){
+  try{
+    var c = JSON.parse(localStorage.getItem(MGMT_CACHE_KEY) || 'null');
+    if(c){
+      PROJ_NAME = c.name || PROJ_NAME; POP_SHEET = c.pop || POP_SHEET;
+      SYNC_SHEET = c.sync || SYNC_SHEET; SYNC_CELL = c.cell || SYNC_CELL;
+      _renderProjSel(c.projs);
+    }
+  }catch(e){}
+  _setTitle();
+}
+function fetchMgmt(){
   var urlMgmt = MGMT_URL + encodeURIComponent(MGMT_SHEET);
   fetch(urlMgmt).then(function(r){ return r.text(); }).then(function(txt){
     var json = gvizParse(txt);
@@ -601,36 +680,72 @@ function init(){
       if(sid === SHEET_ID){ PROJ_NAME=name; POP_SHEET=sheet; SYNC_SHEET=sync; SYNC_CELL=cell; }
       projs.push({name:name, id:sid, active:active});
     });
-    document.getElementById('tb-title').textContent = PROJ_NAME;
-    document.title = PROJ_NAME;
     var onProjs = projs.filter(function(p){ return p.active; });
-    if(onProjs.length > 1){
-      var sel = document.getElementById('proj-sel');
-      sel.innerHTML = onProjs.map(function(p){
-        return '<option value="'+esc(p.id)+'"'+(p.id===SHEET_ID?' selected':'')+'>'+esc(p.name)+'</option>';
-      }).join('');
-      sel.style.display = '';
-    }
-    loadAll();
-  }).catch(function(){
-    document.getElementById('tb-title').textContent = PROJ_NAME;
-    loadAll();
-  });
+    try{ localStorage.setItem(MGMT_CACHE_KEY, JSON.stringify({ name:PROJ_NAME, pop:POP_SHEET, sync:SYNC_SHEET, cell:SYNC_CELL, projs:onProjs })); }catch(e){}
+    _setTitle();
+    _renderProjSel(onProjs);
+    fetchSyncTime();
+    /* 第一次開（本機還沒存設定）而專案管理指定的名冊分頁名不同：用正確分頁重抓 */
+    if(_popSheetUsed && _popSheetUsed !== POP_SHEET) loadAll(SCOPE);
+  }).catch(function(){});
 }
 
-function loadAll(){
+function loadAll(scope){
+  SCOPE = scope || null;
   showLoading();
-  fetchOrgSkeleton(function(){
-    fetchPopulation(function(){
-      fetchProcessLayer(function(){
-        buildMonthOptions();
-        buildFilterUI();
-        hideLoading();
-        onFilterChange();
-      });
-    });
-  });
+  var pending = 3;
+  function done(){
+    if(--pending > 0) return;
+    if(SCOPE){ var sk = {}; sk[SCOPE.area] = ORG_SKELETON[SCOPE.area] || []; ORG_SKELETON = sk; }
+    buildMonthOptions();
+    drillStack = SCOPE ? [{level:'area',key:SCOPE.area}] : [];
+    if(SCOPE && SCOPE.office) drillStack.push({level:'office',key:SCOPE.office});
+    buildFilterUI();
+    document.getElementById('fb-area').value = SCOPE ? SCOPE.area : '';
+    hideLoading();
+    onFilterChange();
+  }
+  fetchOrgSkeleton(done);
+  fetchPopulation(done);
+  fetchProcessLayer(done);
   fetchSyncTime();
+}
+
+/* ════ 1.3.0 手機：進畫面先選營業處（參考 patrol 的單位導引），只抓那個處的資料 ════ */
+var SCOPE_KEY = 'contract_scope_' + SHEET_ID;
+function openScopeGate(){
+  var areas = Object.keys(ORG_SKELETON).sort(function(a,b){
+    var ia=AREA_ORDER.indexOf(a), ib=AREA_ORDER.indexOf(b);
+    return (ia===-1?99:ia) - (ib===-1?99:ib);
+  });
+  var last = {}; try{ last = JSON.parse(localStorage.getItem(SCOPE_KEY) || '{}') || {}; }catch(e){}
+  var aSel = document.getElementById('sg-area');
+  aSel.innerHTML = areas.map(function(a){ return '<option value="'+esc(a)+'">'+esc(a)+'</option>'; }).join('')
+    + '<option value="">全台（資料多，較慢）</option>';
+  aSel.value = (last.area!==undefined && (last.area==='' || areas.indexOf(last.area)!==-1)) ? last.area : (areas[0]||'');
+  sgAreaChange(last.office || '');
+  document.getElementById('scope-gate').classList.add('open');
+}
+function sgAreaChange(keepOffice){
+  var area = document.getElementById('sg-area').value;
+  var oSel = document.getElementById('sg-office');
+  if(!area){ oSel.innerHTML = '<option value="">—</option>'; oSel.disabled = true; return; }
+  var offices = ORG_SKELETON[area] || [];
+  oSel.innerHTML = '<option value="">全部營業所/課</option>' + offices.map(function(o){ return '<option value="'+esc(o)+'">'+esc(o)+'</option>'; }).join('');
+  oSel.disabled = false;
+  oSel.value = (typeof keepOffice==='string' && offices.indexOf(keepOffice)!==-1) ? keepOffice : '';
+}
+function scopeGateEnter(){
+  var area = document.getElementById('sg-area').value;
+  var office = area ? document.getElementById('sg-office').value : '';
+  try{ localStorage.setItem(SCOPE_KEY, JSON.stringify({ area:area, office:office })); }catch(e){}
+  document.getElementById('scope-gate').classList.remove('open');
+  loadAll(area ? { area:area, office:office } : null);
+}
+/* 換單位：重新抓完整單位名冊（目前的已經被裁成單一處）再開選單 */
+function changeScope(){
+  showLoading();
+  fetchOrgSkeleton(function(){ hideLoading(); openScopeGate(); });
 }
 
 /* ════ 讀單位名冊骨架 ════ */
@@ -654,10 +769,18 @@ function fetchOrgSkeleton(callback){
 }
 
 /* ════ 讀母體「店家名冊」════ */
-function fetchPopulation(callback){
-  var url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID +
-    '/gviz/tq?tqx=out:json&headers=1&sheet=' + encodeURIComponent(POP_SHEET);
+function fetchPopulation(callback, forceFull){
+  /* 1.3.0：有選範圍就只抓該處（A 欄＝營業處；欄位對不上就退回抓整張） */
+  _popSheetUsed = POP_SHEET;
+  var scoped = SCOPE && !forceFull;
+  var url = scoped ? _gvizUrl(POP_SHEET, "select * where A='"+_tqStr(SCOPE.area)+"'") : _gvizUrl(POP_SHEET);
   fetch(url).then(function(r){ return r.text(); }).then(function(txt){
+    if(scoped){
+      var chk = gvizParse(txt), cl = ((chk.table&&chk.table.cols)||[]).map(function(c){ return c.label||''; });
+      if(cl[0] !== P_AREA) throw 'SCOPE_COLS';
+    }
+    return txt;
+  }).then(function(txt){
     var json = gvizParse(txt);
     var tbl = json.table || {};
     var cols = (tbl.cols||[]).map(function(c){ return c.label||''; });
@@ -681,11 +804,13 @@ function fetchPopulation(callback){
         staff: _cleanStaff(obj[P_STAFF]),
         needed: needed
       };
-    }).filter(function(r){ return r.code && r.needed.length>0; });
-  }).catch(function(err){
+    }).filter(function(r){ return r.code && r.needed.length>0 && (!SCOPE || r.area===SCOPE.area); });
+  }).then(function(){ callback(); }, function(err){
+    if(err==='SCOPE_COLS'){ fetchPopulation(callback, true); return; }
     STORE_ROWS = [];
     document.getElementById('stage').innerHTML = '<div class="empty">⚠️ 店家名冊載入失敗：'+err+'</div>';
-  }).then(function(){ callback(); });
+    callback();
+  });
 }
 
 /* ════ 讀比對資料「處理層」════ */
@@ -701,13 +826,22 @@ function _cellYM(cell){
   if(m2) return m2[1] + '-' + String(+m2[2]).padStart(2,'0');
   return '';
 }
-function fetchProcessLayer(callback){
-  var url = 'https://docs.google.com/spreadsheets/d/' + SHEET_ID +
-    '/gviz/tq?tqx=out:json&headers=1&sheet=' + encodeURIComponent(PROC_SHEET);
-  fetch(url).then(function(r){ return r.text(); }).then(function(txt){
+/* 1.3.0：只抓用得到的 5 欄（A 來源分頁+行數、B 營業處名稱、G 店家代碼、J 分類、
+   L 日期），3.6MB → 約 1.8MB；有選範圍再加「B＝該處 或 B 空白」（處理層的
+   營業處偶有空白，一併抓回，最後仍以店家代碼對名冊）。欄位順序跟預期不同
+   就退回抓整張，不會算錯。 */
+var PROC_COLS_EXPECT = [R_SOURCEREF, '營業處名稱', R_CODE, R_CATEGORY, R_DATE];
+function fetchProcessLayer(callback, forceFull){
+  var tq = '';
+  if(!forceFull){
+    tq = 'select A,B,G,J,L';
+    if(SCOPE) tq += " where B='"+_tqStr(SCOPE.area)+"' or B is null or B=''";
+  }
+  fetch(_gvizUrl(PROC_SHEET, tq)).then(function(r){ return r.text(); }).then(function(txt){
     var json = gvizParse(txt);
     var tbl = json.table || {};
     var cols = (tbl.cols||[]).map(function(c){ return c.label||''; });
+    if(tq && cols.join('|') !== PROC_COLS_EXPECT.join('|')) throw 'PROC_COLS';
     var idxCode = cols.indexOf(R_CODE), idxCat = cols.indexOf(R_CATEGORY), idxDate = cols.indexOf(R_DATE);
     var idxRef = cols.indexOf(R_SOURCEREF);
     var set = {}; var ymSeen = {}; var refs = {};
@@ -733,7 +867,11 @@ function fetchProcessLayer(callback){
     PROCESS_SET = set;
     PROCESS_REFS = refs;
     PROCESS_YMS = Object.keys(ymSeen).sort().reverse();
-  }).catch(function(){ PROCESS_SET = {}; PROCESS_REFS = {}; PROCESS_YMS = []; }).then(function(){ callback(); });
+  }).then(function(){ callback(); }, function(err){
+    if(err==='PROC_COLS'){ fetchProcessLayer(callback, true); return; }
+    PROCESS_SET = {}; PROCESS_REFS = {}; PROCESS_YMS = [];
+    callback();
+  });
 }
 
 function fetchSyncTime(){
@@ -778,7 +916,7 @@ function buildFilterUI(){
     return ia-ib;
   });
   var areaSel = document.getElementById('fb-area');
-  areaSel.innerHTML = '<option value="">全部</option>' + areas.map(function(a){ return '<option value="'+esc(a)+'">'+esc(a)+'</option>'; }).join('');
+  areaSel.innerHTML = (SCOPE ? '' : '<option value="">全部</option>') + areas.map(function(a){ return '<option value="'+esc(a)+'">'+esc(a)+'</option>'; }).join('');
   rebuildOfficeOptions();
 
   var itemRow = document.getElementById('fb-item');
@@ -838,6 +976,7 @@ function drillIntoStaff(staff){
   onFilterChange();
 }
 function drillBackToOverview(){
+  if(SCOPE){ drillStack = []; drillIntoArea(SCOPE.area); return; } /* 1.3.0 只抓了一個處，沒有全台可回 */
   drillStack = [];
   document.getElementById('fb-area').value = '';
   rebuildOfficeOptions();
@@ -940,8 +1079,10 @@ function buildCrumbNav(){
   STORE_ROWS.forEach(function(r){ if(r.area && areas.indexOf(r.area)===-1) areas.push(r.area); });
 
   /* 1.2.0：全台＋各處放同一條分段控制（同一組：選範圍） */
-  var html = '<div class="qn-group"><span class="qn-label">處</span><span class="seg">'
-    + '<div class="qn-btn home'+(depth===0?' active':'')+'" onclick="drillBackToOverview()">🏠 全台</div>';
+  /* 1.3.0：手機有「換單位」（重新選處、只抓那個處）；只抓了一個處時不顯示全台 */
+  var html = (_isPhone() ? '<div class="qn-group"><div class="qn-btn sg-change" onclick="changeScope()">📍 換單位</div></div>' : '')
+    + '<div class="qn-group"><span class="qn-label">處</span><span class="seg">'
+    + (SCOPE ? '' : '<div class="qn-btn home'+(depth===0?' active':'')+'" onclick="drillBackToOverview()">🏠 全台</div>');
   areas.forEach(function(a){
     var active = depth>=1 && drillStack[0].key===a;
     html += '<div class="qn-btn'+(active?' active':'')+'" onclick="drillIntoArea(\''+esc(a).replace(/'/g,"\\'")+'\')">'+esc(a)+'</div>';
