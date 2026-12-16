@@ -1,7 +1,7 @@
 <!--
 ════════════════════════════════════════════════════════════
   contract_board.html ─ 品項達成型看板
-  版本：Ver. 1.2.0 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
+  版本：Ver. 1.2.2 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
 
 【這個檔案是什麼】
   單一 HTML 檔案，純前端 JS，透過 Google Sheets 的 gviz API 直接讀取
@@ -68,6 +68,13 @@
     ITEM_KEYS 常數需要同步改回對照表模式，目前先以全名直接比對。
 
 【版本紀錄】
+  1.2.2  2026-12-16  人員名稱去掉「-員編」；只有數字的人員代號補足 4 位
+                      （名冊目前有 426／814／1016 三筆 → 0426／0814／1016）。
+                      在讀名冊時一次處理（_cleanStaff），全站同步。
+  1.2.1  2026-12-16  卡片大小還原成 1.1.0（一排 4 張、品項行進度條在數字
+                      上方、原本內距）：1.1.1 壓矮、一排 6 張，使用者覺得
+                      太窄、視覺不舒服；拿掉上方四格就夠了。lv-grid 的
+                      樣式規則刪除（class 留著不影響）。
   1.2.0  2026-12-16  ①個人層（鑽到人員）改成「左邊人員彙總卡＋右邊店家
                       小格」：小格只有店名、代碼、要查的品項（✓ 已查綠／
                       未查 淡橘），分「還沒查完 n 家」「已查完 n 家」兩區，
@@ -261,17 +268,13 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .stat-item.warn .stat-val { color:var(--red); }
 .stat-item.rate .stat-val { color:var(--primary); }
 /* 1.1.0：處／所／人員卡片內改成「每個品項一行」 */
-/* 1.1.1：一行放完「名稱｜進度條｜已查/應查｜未查」，卡片變矮，桌機一畫面看完 */
-.it-row { display:grid; grid-template-columns:66px 1fr 64px 62px; align-items:center; gap:8px; padding:3px 0; font-size:13px; }
+/* 1.2.1：還原 1.1.0 的卡片大小（一排 4 張、進度條在數字上方）；1.1.1 壓矮的版本使用者覺得太窄 */
+.it-row { display:grid; grid-template-columns:68px 1fr auto; align-items:center; gap:8px; padding:6px 0; border-top:1px solid rgba(0,0,0,.06); font-size:13px; }
+.it-row:first-of-type { border-top:none; }
 .it-row .it-nm { font-weight:700; white-space:nowrap; }
-.it-row .it-num { font-variant-numeric:tabular-nums; font-size:12px; text-align:right; white-space:nowrap; }
-.it-row .it-num b { font-size:14px; }
-.it-row .it-todo, .it-row .it-done { text-align:center; }
-.it-bar { height:6px; border-radius:3px; background:rgba(0,0,0,.08); overflow:hidden; }
-/* 處／所／人員卡片：寬螢幕一排自動放更多張、卡片內距縮小 */
-.grid.lv-grid { grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:10px; }
-.grid.lv-grid .card { padding:12px 14px 8px; }
-.grid.lv-grid .card-top-inline { margin-bottom:6px; }
+.it-row .it-mid { font-variant-numeric:tabular-nums; font-size:12px; }
+.it-row .it-mid b { font-size:15px; }
+.it-bar { height:5px; border-radius:3px; background:rgba(0,0,0,.08); overflow:hidden; margin-bottom:3px; }
 /* 1.2.0：個人層＝左邊彙總卡＋右邊店家小格 */
 .staff-leaf { display:grid; grid-template-columns:340px 1fr; gap:14px; align-items:start; }
 .staff-leaf .staff-leaf-card { grid-template-columns:1fr; margin-bottom:0; }
@@ -294,7 +297,7 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .it-bar i { display:block; height:100%; background:var(--green); }
 .it-todo { background:var(--amber-bg); color:var(--amber); font-weight:700; border-radius:6px; padding:2px 7px; font-size:12px; white-space:nowrap; }
 .it-done { background:var(--green-bg); color:var(--green); font-weight:700; border-radius:6px; padding:2px 7px; font-size:12px; white-space:nowrap; }
-.it-whole { font-size:12px; opacity:.65; margin-top:4px; text-align:right; }
+.it-whole { font-size:12px; opacity:.65; margin-top:6px; text-align:right; }
 .it-empty { font-size:12px; opacity:.6; padding:6px 0; }
 
 
@@ -532,6 +535,14 @@ var P_AREA='營業處', P_OFFICE='營業所/課', P_CHANNEL='通路別', P_STORE
     P_STORENAME='店家', P_CODE='店家代碼', P_STAFF='業務員';
 /* 品項欄＝應達成清單來源，欄名已跟「處理層」分類欄用字對齊，直接比對，不需要對照表 */
 var ITEM_KEYS = ['菸','啤酒','烈酒','系統店'];
+/* 1.2.2：人員名稱去掉尾端「-員編」（郭宏達-1041044 → 郭宏達）；名冊裡只有數字
+   的（試算表把 0426 當數字吃成 426）補成 4 位數。讀名冊時就處理，全站（卡片、
+   彙整、CSV、LINE）拿到的都是同一個名字。已確認去掉員編後沒有同名不同人。 */
+function _cleanStaff(raw){
+  var s = String(raw==null ? '' : raw).trim();
+  if(/^\d+$/.test(s)) return s.length < 4 ? ('0000'+s).slice(-4) : s;
+  return s.replace(/-\d+$/, '');
+}
 var ITEM_ICONS = { '菸':'🚬', '啤酒':'🍺', '烈酒':'🥃', '系統店':'🏪' }; /* 1.1.0 卡片品項行用，純顯示 */
 
 /* 處理層欄名 */
@@ -667,7 +678,7 @@ function fetchPopulation(callback){
         storeType: String(obj[P_STORETYPE]||'').trim(),
         storeName: String(obj[P_STORENAME]||'').trim(),
         code: String(obj[P_CODE]||'').trim(),
-        staff: String(obj[P_STAFF]||'').trim(),
+        staff: _cleanStaff(obj[P_STAFF]),
         needed: needed
       };
     }).filter(function(r){ return r.code && r.needed.length>0; });
@@ -973,8 +984,7 @@ function buildLevelCard(name, topLabel, rows, isOverall, onclickAttr, scopeArea,
     if(!need) return; /* 這個範圍沒有店要查這個品項，不列 */
     var u = need - done;
     itemRows += '<div class="it-row"><span class="it-nm">'+(ITEM_ICONS[it]||'')+' '+esc(it)+'</span>'
-      + '<div class="it-bar"><i style="width:'+(done/need*100)+'%"></i></div>'
-      + '<span class="it-num"><b>'+done+'</b> / '+need+'</span>'
+      + '<div class="it-mid"><div class="it-bar"><i style="width:'+(done/need*100)+'%"></i></div><b>'+done+'</b> / '+need+'</div>'
       + (u ? '<span class="it-todo">未查 '+u+'</span>' : '<span class="it-done">✓ 查完</span>')
       + '</div>';
   });
