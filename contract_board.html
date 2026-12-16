@@ -1,7 +1,7 @@
 <!--
 ════════════════════════════════════════════════════════════
   contract_board.html ─ 品項達成型看板
-  版本：Ver. 1.1.0 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
+  版本：Ver. 1.2.0 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
 
 【這個檔案是什麼】
   單一 HTML 檔案，純前端 JS，透過 Google Sheets 的 gviz API 直接讀取
@@ -47,7 +47,7 @@
 【畫面設計】
   ‧ 上方摘要列：目前篩選範圍的 總店數／已查核／未查核／達成率。
   ‧ 篩選列（quicknav 樣式）：營業處／營業所／完成度／品項／月份／
-    關鍵字搜尋／未查核優先排序開關。
+    關鍵字搜尋（1.2.0 起拿掉完成度、未查核優先）。
   ‧ 主畫面：店家卡片列表（分頁載入，一次 60 張，「顯示更多」按鈕），
     卡片：店代碼＋店名／單位＋業務員／x/N 完成度／品項清單
     （只列有勾選的品項，各自 ✅已查核／❌未查核）。
@@ -68,6 +68,23 @@
     ITEM_KEYS 常數需要同步改回對照表模式，目前先以全名直接比對。
 
 【版本紀錄】
+  1.2.0  2026-12-16  ①個人層（鑽到人員）改成「左邊人員彙總卡＋右邊店家
+                      小格」：小格只有店名、代碼、要查的品項（✓ 已查綠／
+                      未查 淡橘），分「還沒查完 n 家」「已查完 n 家」兩區，
+                      點小格開店家明細；一人店數不多，取消分頁（刪掉
+                      buildStoreCard／loadMore／RENDER_LIMIT 與其樣式）。
+                      ②拿掉「完成度」chip（選未查核時卡片品項行會把已查
+                      的品項也算進去，看不懂）與「未查核優先」開關（個人
+                      層已自動分區；排序固定沒查完的在前）。③篩選鈕改成
+                      分段控制（一整條膠囊包住同一組選項）：處（含全台）、
+                      所/課、品項三組；順手把 10～11px 的標籤字放大到 12px。
+  1.1.1  2026-12-16  桌機要捲動才看得到下面的卡片（使用者上班桌機截圖）：
+                      處／所／人員卡片改 lv-grid（寬螢幕自動一排放更多
+                      張，1920 寬一排 6 張）、品項行改成一行放完（名稱｜
+                      進度條｜已查/應查｜未查），卡片變矮，1920×950 各層
+                      一畫面看完。拿掉上方「總店數／已查核／未查核／
+                      達成率」那排摘要（renderSummary 一併刪除，跟全台卡
+                      重複；使用者：直接拿掉）。
   1.1.0  2026-12-16  處／所／人員卡片內容改版（使用者：四格太籠統，大家
                       習慣卡片、只看自己那張）：原本「總店數／已查核／
                       未查核／達成率」四格，改成菸／啤酒／烈酒／系統店
@@ -178,12 +195,18 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .qn-btn:hover { background:rgba(55,138,221,.08); color:var(--primary); }
 .qn-btn.active { background:var(--primary); color:#fff; border-color:var(--primary); }
 .qn-btn.home { font-weight:700; }
-.qn-label { font-size:10px; color:var(--sub); font-weight:600; white-space:nowrap; padding-right:3px; letter-spacing:.04em; opacity:.6; flex-shrink:0; }
+.qn-label { font-size:12px; color:var(--sub); font-weight:600; white-space:nowrap; padding-right:3px; letter-spacing:.04em; opacity:.6; flex-shrink:0; }
+/* 1.2.0：分段控制（segmented control）──同一組選項包在一條膠囊裡，選中的那段填色 */
+.seg { display:inline-flex; align-items:center; background:#F1F3F6; border:1px solid var(--border); border-radius:18px; padding:2px; gap:0; flex-shrink:0; }
+.seg > .qn-btn, .seg > .fb-chip { border:none; border-radius:15px; background:transparent; padding:4px 11px; }
+.seg > .qn-btn.active, .seg > .fb-chip.active { background:var(--primary); color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.15); }
+.seg > .qn-btn + .qn-btn:not(.active), .seg > .fb-chip + .fb-chip:not(.active) { box-shadow:-1px 0 0 rgba(0,0,0,.08); }
+.seg > .active + * { box-shadow:none !important; }
 
 /* ── filter bar ── */
 .filterbar { background:#fff; border-bottom:1px solid var(--border); padding:10px 20px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; position:sticky; top:90px; z-index:40; }
 .fb-group { display:flex; align-items:center; gap:6px; }
-.fb-label { font-size:11px; color:var(--sub); font-weight:600; opacity:.65; letter-spacing:.03em; }
+.fb-label { font-size:12px; color:var(--sub); font-weight:600; opacity:.65; letter-spacing:.03em; }
 .fb-sel { padding:5px 8px; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text); font-size:12.5px; font-family:inherit; cursor:pointer; outline:none; }
 .fb-sel:focus { border-color:var(--primary); }
 .fb-input { padding:5px 10px; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text); font-size:12.5px; font-family:inherit; outline:none; width:150px; }
@@ -195,14 +218,6 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .fb-toggle { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--sub); cursor:pointer; user-select:none; }
 .fb-toggle input { cursor:pointer; }
 
-/* ── summary row ── */
-.summary-row { padding:14px 20px 0; display:flex; gap:12px; flex-wrap:wrap; }
-.sum-card { flex:1; min-width:120px; background:var(--card); border:1px solid var(--border); border-radius:var(--r); padding:12px 16px; }
-.sum-card .sc-label { font-size:11px; color:var(--sub); opacity:.65; font-weight:600; margin-bottom:4px; }
-.sum-card .sc-val { font-size:24px; font-weight:800; letter-spacing:-1px; }
-.sum-card.ok .sc-val { color:var(--green); }
-.sum-card.bad .sc-val { color:var(--red); }
-.sum-card.rate .sc-val { color:var(--primary); }
 
 /* ── stage ── */
 .stage { padding:16px 20px 40px; }
@@ -210,7 +225,7 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 
 /* ── store card grid ── */
 /* ── 分層總覽卡片（audit_board 同款視覺語言：整體概況卡＋大數字統計格）── */
-.stage { padding:4px 0 40px; }
+.stage { padding:12px 16px 40px; }
 .level-label { font-size:11px; color:var(--sub); opacity:.65; letter-spacing:.05em; margin-bottom:10px; }
 .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:28px; }
 .card {
@@ -246,29 +261,42 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 .stat-item.warn .stat-val { color:var(--red); }
 .stat-item.rate .stat-val { color:var(--primary); }
 /* 1.1.0：處／所／人員卡片內改成「每個品項一行」 */
-.it-row { display:grid; grid-template-columns:68px 1fr auto; align-items:center; gap:8px; padding:6px 0; border-top:1px solid rgba(0,0,0,.06); font-size:13px; }
-.it-row:first-of-type { border-top:none; }
+/* 1.1.1：一行放完「名稱｜進度條｜已查/應查｜未查」，卡片變矮，桌機一畫面看完 */
+.it-row { display:grid; grid-template-columns:66px 1fr 64px 62px; align-items:center; gap:8px; padding:3px 0; font-size:13px; }
 .it-row .it-nm { font-weight:700; white-space:nowrap; }
-.it-row .it-mid { font-variant-numeric:tabular-nums; font-size:12px; }
-.it-row .it-mid b { font-size:15px; }
-.it-bar { height:5px; border-radius:3px; background:rgba(0,0,0,.08); overflow:hidden; margin-bottom:3px; }
+.it-row .it-num { font-variant-numeric:tabular-nums; font-size:12px; text-align:right; white-space:nowrap; }
+.it-row .it-num b { font-size:14px; }
+.it-row .it-todo, .it-row .it-done { text-align:center; }
+.it-bar { height:6px; border-radius:3px; background:rgba(0,0,0,.08); overflow:hidden; }
+/* 處／所／人員卡片：寬螢幕一排自動放更多張、卡片內距縮小 */
+.grid.lv-grid { grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:10px; }
+.grid.lv-grid .card { padding:12px 14px 8px; }
+.grid.lv-grid .card-top-inline { margin-bottom:6px; }
+/* 1.2.0：個人層＝左邊彙總卡＋右邊店家小格 */
+.staff-leaf { display:grid; grid-template-columns:340px 1fr; gap:14px; align-items:start; }
+.staff-leaf .staff-leaf-card { grid-template-columns:1fr; margin-bottom:0; }
+.tile-sec { font-size:14px; font-weight:800; margin:2px 0 8px; }
+.tile-sec small { font-size:12px; font-weight:500; opacity:.65; margin-left:6px; }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:8px; margin-bottom:16px; }
+.tile { background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 10px; cursor:pointer; display:flex; flex-direction:column; gap:5px; min-width:0; }
+.tile:hover { border-color:var(--primary); }
+.tile.miss { border-left:4px solid #E3B25C; }
+.tile.ok { opacity:.8; }
+.tile-nm { display:flex; align-items:baseline; gap:6px; min-width:0; }
+.tile-nm b { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile-nm span { font-size:12px; opacity:.55; white-space:nowrap; }
+.tile-chips { display:flex; gap:4px; flex-wrap:wrap; }
+.tile-chip { font-size:12px; font-weight:700; border-radius:6px; padding:1px 7px; white-space:nowrap; }
+.tile-chip.y { background:var(--green-bg); color:var(--green); }
+.tile-chip.n { background:var(--amber-bg); color:var(--amber); }
+@media (max-width:900px){ .staff-leaf { grid-template-columns:1fr; } }
+@media (max-width:640px){ .tiles { grid-template-columns:1fr 1fr; } .tile { padding:7px 8px; } .tile-nm span { display:none; } }
 .it-bar i { display:block; height:100%; background:var(--green); }
 .it-todo { background:var(--amber-bg); color:var(--amber); font-weight:700; border-radius:6px; padding:2px 7px; font-size:12px; white-space:nowrap; }
 .it-done { background:var(--green-bg); color:var(--green); font-weight:700; border-radius:6px; padding:2px 7px; font-size:12px; white-space:nowrap; }
-.it-whole { font-size:12px; opacity:.65; margin-top:6px; text-align:right; }
+.it-whole { font-size:12px; opacity:.65; margin-top:4px; text-align:right; }
 .it-empty { font-size:12px; opacity:.6; padding:6px 0; }
 
-/* ── 店家 leaf 卡片：頂部沿用 .card 大卡風格，底下品項用小 chip 列出（品項數本來就少，chip 比再開一組 stat-item 更省空間且清楚） ── */
-.store-meta-line { font-size:11.5px; color:var(--sub); opacity:.8; margin:2px 0 10px; }
-.sc-items { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
-.sc-item { font-size:11.5px; font-weight:600; padding:3px 8px; border-radius:6px; white-space:nowrap; }
-.sc-item.ok { color:var(--green); background:var(--green-bg); }
-.sc-item.no { color:var(--red); background:var(--red-bg); }
-
-.loadmore-wrap { text-align:center; margin-top:20px; }
-.loadmore-btn { padding:8px 22px; border:1px solid var(--border); border-radius:20px; background:#fff; font-size:13px; font-weight:600; color:var(--text); cursor:pointer; font-family:inherit; }
-.loadmore-btn:hover { border-color:var(--primary); color:var(--primary); }
-.result-count { font-size:12px; color:var(--sub); opacity:.7; margin-bottom:10px; }
 
 @media (max-width:640px) {
   .grid { grid-template-columns:1fr !important; gap:8px; }
@@ -411,22 +439,14 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
     <select class="fb-sel" id="fb-month" onchange="onMonthChange()"></select>
   </div>
   <div class="fb-group">
-    <span class="fb-label">完成度</span>
-    <div class="fb-chip-row" id="fb-completion"></div>
-  </div>
-  <div class="fb-group">
     <span class="fb-label">品項</span>
-    <div class="fb-chip-row" id="fb-item"></div>
+    <div class="fb-chip-row seg" id="fb-item"></div>
   </div>
   <div class="fb-group">
     <input class="fb-input" id="fb-keyword" placeholder="搜尋店名/代碼/業務員" oninput="onFilterChange()">
   </div>
-  <div class="fb-group">
-    <label class="fb-toggle"><input type="checkbox" id="fb-priority" checked onchange="onFilterChange()"> 未查核優先</label>
-  </div>
 </div>
 
-<div class="summary-row" id="summary-row"></div>
 
 <div class="stage" id="stage"></div>
 
@@ -530,10 +550,8 @@ var PROCESS_YMS  = [];      /* 出現過的年月，供月份下拉使用（新�
 var ORG_SKELETON = {};      /* { area: [office,...] } */
 
 var CUR_YM = '';            /* 目前選定月份 'YYYY-MM' */
-var RENDER_LIMIT = 60;
-var _renderedCount = 60;
 
-var FILTER = { completion:'all', item:'all', keyword:'' };
+var FILTER = { item:'all', keyword:'' }; /* 1.2.0 拿掉完成度篩選 */
 var AREA_ORDER = ['北部','桃園','臺中','嘉義','臺南','高雄','花蓮'];
 /* 三層鑽層狀態，跟 audit/coverage 同一套 drillStack 慣例：
    []                                  → 第一層：7處總覽卡片
@@ -752,12 +770,6 @@ function buildFilterUI(){
   areaSel.innerHTML = '<option value="">全部</option>' + areas.map(function(a){ return '<option value="'+esc(a)+'">'+esc(a)+'</option>'; }).join('');
   rebuildOfficeOptions();
 
-  var compRow = document.getElementById('fb-completion');
-  compRow.innerHTML = ['all:全部','incomplete:未查核','complete:已查核'].map(function(kv){
-    var p = kv.split(':');
-    return '<div class="fb-chip'+(p[0]==='all'?' active':'')+'" data-v="'+p[0]+'" onclick="setChip(this,\'completion\')">'+p[1]+'</div>';
-  }).join('');
-
   var itemRow = document.getElementById('fb-item');
   var items = ['all'].concat(ITEM_KEYS);
   itemRow.innerHTML = items.map(function(it){
@@ -841,7 +853,6 @@ function setChip(el, key){
 }
 function onFilterChange(){
   FILTER.keyword = document.getElementById('fb-keyword').value.trim();
-  _renderedCount = RENDER_LIMIT;
   render();
 }
 
@@ -874,10 +885,6 @@ function getScopedStores(scopeArea, scopeOffice, scopeStaff){
   }).map(function(r){
     var st = _storeStatus(r);
     return Object.assign({}, r, { _status: st });
-  }).filter(function(r){
-    if(FILTER.completion==='complete') return r._status.isComplete;
-    if(FILTER.completion==='incomplete') return !r._status.isComplete;
-    return true;
   });
   return list;
 }
@@ -889,12 +896,10 @@ function getFilteredStores(){
   var staff = drillStack[2] ? drillStack[2].key : '';
   var list = getScopedStores(area, office, staff);
 
-  var priority = document.getElementById('fb-priority') ? document.getElementById('fb-priority').checked : true;
+  /* 1.2.0：拿掉「未查核優先」開關，固定沒查完的排前面 */
   list.sort(function(a,b){
-    if(priority){
-      var ai = a._status.isComplete?1:0, bi = b._status.isComplete?1:0;
-      if(ai!==bi) return ai-bi;
-    }
+    var ai = a._status.isComplete?1:0, bi = b._status.isComplete?1:0;
+    if(ai!==bi) return ai-bi;
     var cols = ['area','office','staff','code'];
     for(var i=0;i<cols.length;i++){
       var va=String(a[cols[i]]||''), vb=String(b[cols[i]]||'');
@@ -909,7 +914,6 @@ function getFilteredStores(){
 function render(){
   var all = getFilteredStores();
   buildCrumbNav();
-  renderSummary(all);
   renderStage(all);
 }
 /* AREA/OFFICE 麵包屑：Home 回全區；處層永遠列出全部處供跨區直接跳轉；
@@ -924,44 +928,29 @@ function buildCrumbNav(){
   var areas = AREA_ORDER.filter(function(a){ return ORG_SKELETON[a] || STORE_ROWS.some(function(r){ return r.area===a; }); });
   STORE_ROWS.forEach(function(r){ if(r.area && areas.indexOf(r.area)===-1) areas.push(r.area); });
 
-  var html = '<div class="qn-group">'
-    + '<div class="qn-btn home'+(depth===0?' active':'')+'" onclick="drillBackToOverview()">🏠 全台</div>'
-    + '</div>';
-
-  if(areas.length){
-    html += '<div class="qn-group"><span class="qn-label">處</span>';
-    areas.forEach(function(a){
-      var active = depth>=1 && drillStack[0].key===a;
-      html += '<div class="qn-btn'+(active?' active':'')+'" onclick="drillIntoArea(\''+esc(a).replace(/'/g,"\\'")+'\')">'+esc(a)+'</div>';
-    });
-    html += '</div>';
-  }
+  /* 1.2.0：全台＋各處放同一條分段控制（同一組：選範圍） */
+  var html = '<div class="qn-group"><span class="qn-label">處</span><span class="seg">'
+    + '<div class="qn-btn home'+(depth===0?' active':'')+'" onclick="drillBackToOverview()">🏠 全台</div>';
+  areas.forEach(function(a){
+    var active = depth>=1 && drillStack[0].key===a;
+    html += '<div class="qn-btn'+(active?' active':'')+'" onclick="drillIntoArea(\''+esc(a).replace(/'/g,"\\'")+'\')">'+esc(a)+'</div>';
+  });
+  html += '</span></div>';
 
   if(depth>=1){
     var area = drillStack[0].key;
     var offices = (ORG_SKELETON[area]||[]).slice();
     STORE_ROWS.forEach(function(r){ if(r.area===area && r.office && offices.indexOf(r.office)===-1) offices.push(r.office); });
     if(offices.length){
-      html += '<div class="qn-group"><span class="qn-label">所/課</span>';
+      html += '<div class="qn-group"><span class="qn-label">所/課</span><span class="seg">';
       offices.forEach(function(o){
         var active = depth>=2 && drillStack[1].key===o;
         html += '<div class="qn-btn'+(active?' active':'')+'" onclick="drillIntoOffice(\''+esc(o).replace(/'/g,"\\'")+'\')">'+esc(o)+'</div>';
       });
-      html += '</div>';
+      html += '</span></div>';
     }
   }
   nav.innerHTML = html;
-}
-function renderSummary(all){
-  var total = all.length;
-  var complete = all.filter(function(r){ return r._status.isComplete; }).length;
-  var incomplete = total - complete;
-  var rate = total ? Math.round(complete/total*1000)/10 : 0;
-  document.getElementById('summary-row').innerHTML =
-    '<div class="sum-card"><div class="sc-label">總店數</div><div class="sc-val">'+total+'</div></div>'+
-    '<div class="sum-card ok"><div class="sc-label">已查核</div><div class="sc-val">'+complete+'</div></div>'+
-    '<div class="sum-card bad"><div class="sc-label">未查核</div><div class="sc-val">'+incomplete+'</div></div>'+
-    '<div class="sum-card rate"><div class="sc-label">達成率</div><div class="sc-val">'+rate+'%</div></div>';
 }
 
 /* 統一的分層卡片產生器（跟 audit/coverage 的 buildCard 同一套視覺語言）：
@@ -984,7 +973,8 @@ function buildLevelCard(name, topLabel, rows, isOverall, onclickAttr, scopeArea,
     if(!need) return; /* 這個範圍沒有店要查這個品項，不列 */
     var u = need - done;
     itemRows += '<div class="it-row"><span class="it-nm">'+(ITEM_ICONS[it]||'')+' '+esc(it)+'</span>'
-      + '<div class="it-mid"><div class="it-bar"><i style="width:'+(done/need*100)+'%"></i></div><b>'+done+'</b> / '+need+'</div>'
+      + '<div class="it-bar"><i style="width:'+(done/need*100)+'%"></i></div>'
+      + '<span class="it-num"><b>'+done+'</b> / '+need+'</span>'
       + (u ? '<span class="it-todo">未查 '+u+'</span>' : '<span class="it-done">✓ 查完</span>')
       + '</div>';
   });
@@ -1015,16 +1005,39 @@ function renderStage(all){
   if(depth===1){ renderOfficeOverview(); return; }
   if(depth===2){ renderStaffOverview(); return; }
   /* depth===3：某位人員底下的店家 leaf 卡片，整體概況卡（該人員彙總）放最前面 */
+  /* 1.2.0：左邊人員彙總卡，右邊店家小格，分「還沒查完／已查完」兩區（一個人
+     店數不多，不分頁）。品項篩選選了某一項時，小格只看那一項。 */
   var html = buildBreadcrumb();
   if(!all.length){ stage.innerHTML = html + '<div class="empty">目前篩選條件下沒有符合的店家</div>'; return; }
-  var shown = all.slice(0, _renderedCount);
-  html += '<div class="grid">' + buildLevelCard(drillStack[2].key, '人員', all, true, '', drillStack[0].key, drillStack[1].key, drillStack[2].key) + '</div>';
-  html += '<div class="result-count">共 '+all.length+' 家，顯示 '+shown.length+' 家</div>';
-  html += '<div class="grid">' + shown.map(buildStoreCard).join('') + '</div>';
-  if(all.length > shown.length){
-    html += '<div class="loadmore-wrap"><button class="loadmore-btn" onclick="loadMore()">顯示更多（還有 '+(all.length-shown.length)+' 家）</button></div>';
+  var miss = [], done = [];
+  all.forEach(function(r){ (_tileItems(r).some(function(x){ return !x.ok; }) ? miss : done).push(r); });
+  html += '<div class="staff-leaf">'
+    + '<div class="grid lv-grid staff-leaf-card">' + buildLevelCard(drillStack[2].key, '人員', all, true, '', drillStack[0].key, drillStack[1].key, drillStack[2].key) + '</div>'
+    + '<div>';
+  if(miss.length){
+    html += '<div class="tile-sec">還沒查完 '+miss.length+' 家 <small>點店家看明細</small></div>'
+      + '<div class="tiles">' + miss.map(function(r){ return buildStoreTile(r, true); }).join('') + '</div>';
   }
+  if(done.length){
+    html += '<div class="tile-sec">已查完 '+done.length+' 家'+(miss.length?'':' <small>點店家看明細</small>')+'</div>'
+      + '<div class="tiles">' + done.map(function(r){ return buildStoreTile(r, false); }).join('') + '</div>';
+  }
+  html += '</div></div>';
   stage.innerHTML = html;
+}
+/* 店家小格要列的品項：品項篩選＝全部時列這家店全部要查的品項，否則只列選的那一項 */
+function _tileItems(store){
+  return store.needed.filter(function(it){ return FILTER.item==='all' || FILTER.item===it; })
+    .map(function(it){ return { it:it, ok: store._status.collected.indexOf(it)!==-1 }; });
+}
+function buildStoreTile(store, isMiss){
+  var safeCode = esc(store.code).replace(/'/g,"\\'");
+  var chips = _tileItems(store).map(function(x){
+    return '<span class="tile-chip '+(x.ok?'y':'n')+'">'+(x.ok?'✓ ':'未查 ')+esc(x.it)+'</span>';
+  }).join('');
+  return '<div class="tile '+(isMiss?'miss':'ok')+'" onclick="openStoreDetail(\''+safeCode+'\')" title="'+esc(store.storeName)+'">'
+    + '<div class="tile-nm"><b>'+esc(store.storeName)+'</b><span>'+esc(store.code)+'</span></div>'
+    + '<div class="tile-chips">'+chips+'</div></div>';
 }
 function buildBreadcrumb(){
   var depth = drillStack.length;
@@ -1043,7 +1056,7 @@ function renderAreaOverview(){
   if(!areas.length){ stage.innerHTML = '<div class="empty">沒有可顯示的營業處資料</div>'; return; }
   var allRows = getScopedStores();
   var html = '<div class="level-label">依營業處總覽 · 點卡片看該處營業所/課</div>';
-  html += '<div class="grid">';
+  html += '<div class="grid lv-grid">';
   html += buildLevelCard('全台', '', allRows, true, '');
   areas.forEach(function(area){
     var rows = getScopedStores(area);
@@ -1062,7 +1075,7 @@ function renderOfficeOverview(){
   var html = buildBreadcrumb();
   if(!offices.length){ stage.innerHTML = html + '<div class="empty">這個處目前沒有可顯示的營業所/課資料</div>'; return; }
   html += '<div class="level-label">'+esc(area)+' · 依營業所/課總覽 · 點卡片看該所人員</div>';
-  html += '<div class="grid">';
+  html += '<div class="grid lv-grid">';
   html += buildLevelCard(area, '', areaRows, true, '', area);
   offices.forEach(function(office){
     var rows = getScopedStores(area, office);
@@ -1084,7 +1097,7 @@ function renderStaffOverview(){
   var html = buildBreadcrumb();
   if(!staffList.length){ stage.innerHTML = html + '<div class="empty">這個所/課目前沒有可顯示的人員資料</div>'; return; }
   html += '<div class="level-label">'+esc(area)+' › '+esc(office)+' · 依人員總覽 · 點卡片看該人員負責店家</div>';
-  html += '<div class="grid">';
+  html += '<div class="grid lv-grid">';
   html += buildLevelCard(office, '', officeScoped, true, '', area, office);
   staffList.forEach(function(staff){
     var rows = getScopedStores(area, office, staff);
@@ -1092,31 +1105,6 @@ function renderStaffOverview(){
   });
   html += '</div>';
   stage.innerHTML = html;
-}
-function loadMore(){ _renderedCount += RENDER_LIMIT; renderStage(getFilteredStores()); }
-
-/* 店家 leaf 卡片：大卡片風格＋可點擊開個案明細 Dialog（原本這裡是死路，點了沒反應） */
-function buildStoreCard(store){
-  var st = store._status;
-  var rate = st.n ? Math.round(st.k/st.n*1000)/10 : 0;
-  var itemsHtml = store.needed.map(function(it){
-    var ok = st.collected.indexOf(it)!==-1;
-    return '<span class="sc-item '+(ok?'ok':'no')+'">'+(ok?'✅':'❌')+' '+esc(it)+'</span>';
-  }).join('');
-  var safeCode = esc(store.code).replace(/'/g,"\\'");
-  return '<div class="card" onclick="openStoreDetail(\''+safeCode+'\')">'
-    + '<div class="card-top-inline">'+esc(store.office)+' <span class="card-name-inline">'+esc(store.storeName)+'</span>'
-    +   '<button class="card-detail-btn" onclick="event.stopPropagation();openStoreDetail(\''+safeCode+'\')">📋 明細</button>'
-    + '</div>'
-    + '<div class="store-meta-line">'+esc(store.code)+' · '+esc(store.staff)+'</div>'
-    + '<div class="stat-row">'
-    +   '<div class="stat-item"><div class="stat-label">應達成</div><div class="stat-val">'+st.n+'</div></div>'
-    +   '<div class="stat-item grp"><div class="stat-label">已查核</div><div class="stat-val">'+st.k+'</div></div>'
-    +   '<div class="stat-item warn"><div class="stat-label">未查核</div><div class="stat-val">'+(st.n-st.k)+'</div></div>'
-    +   '<div class="stat-item rate"><div class="stat-label">達成率</div><div class="stat-val">'+rate+'%</div></div>'
-    + '</div>'
-    + '<div class="sc-items">'+itemsHtml+'</div>'
-    + '</div>';
 }
 
 /* ════════════════════════════════════════════════════════════
