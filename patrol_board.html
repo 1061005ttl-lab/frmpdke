@@ -1,11 +1,13 @@
 <!--
 ════════════════════════════════════════════════════════════
   patrol_board.html ─ 節慶專案巡補頻次型看板
-  版本：Ver. 1.56.0 ｜ 建立：2026-07-20 ｜ 最後更新：2026-12-20
+  版本：Ver. 1.57.0 ｜ 建立：2026-07-20 ｜ 最後更新：2026-12-20
   （1.55.2：處理層「巡補日期」是純文字時也讀得到，見 _cellDateParts）
   （1.55.3：手機單位導引記住上次選的營業處／所／業務員，見 openMobileGate）
   （1.56.0：【必訪規則】必訪星期可寫「4/5」＝擇一到店即可；「4,5」仍是每天都要。
     使用者 2026-12-20 定調量販A四、五擇一。判斷集中在 _mustVisitStatusForCol 的 d.miss／d.waived）
+  （1.57.0：新增【必訪日調整】通路／等級／必訪日期：國定假日那週改用指定日期（例 12/25 放假 →
+    2026-12-23/2026-12-24），擇一或都要跟【必訪規則】相同；日期換算見 _mvDaysFor）
 
 【檔案定位】
   ‧ 單一 HTML 檔案，純前端 JS，透過 gviz API 讀同一份試算表兩分頁，
@@ -2502,6 +2504,20 @@ function _applyBoardConfig(sections){
       .filter(function(n){ return !isNaN(n); });
     return { chanKey:r[0], grade:r[1], weekdays:weekdays, anyOne:/[\/／]/.test(txt) };
   });
+  /* 1.57.0：【必訪日調整】通路／等級／必訪日期。遇到國定假日那週，必訪日改成這裡填的日期
+     （例 2026-12-23/2026-12-24），那一週就不用【必訪規則】的星期；擇一或每天都要跟同通路等級的
+     【必訪規則】相同。其他週照常。 */
+  MUST_VISIT_ADJ = [];
+  (sections['必訪日調整']||[]).forEach(function(r){
+    if(!(r[0] && r[1])) return;
+    var ds = (String(r[2]||'').match(/\d{4}\D\d{1,2}\D\d{1,2}/g) || []).map(function(t){
+      var m = t.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/); return _toEpochDay(+m[1], +m[2], +m[3]);
+    });
+    if(!ds.length){ _cfgDiagPush('必訪日調整', 'warn', '必訪日期「'+r[2]+'」看不出日期（請寫 2026-12-23/2026-12-24），這一列被忽略。', r[7]); return; }
+    if(!MUST_VISIT_RULES.some(function(x){ return x.chanKey===r[0] && x.grade===r[1]; }))
+      _cfgDiagPush('必訪日調整', 'warn', '通路「'+r[0]+'」＋等級「'+r[1]+'」在【必訪規則】沒有設定，這一列不會生效。', r[7]);
+    MUST_VISIT_ADJ.push({ chanKey:r[0], grade:r[1], days:ds });
+  });
   _cfgDiagBadge();
 }
 function fetchBoardConfig(callback){
@@ -3423,6 +3439,20 @@ function _isWeekPast(periodKey, week){
    必訪規則的等級則不受影響，仍只看「週應達次數」。同一店最多只吃第一條
    相符的規則（同一個通路+等級不應該在設定表裡重複出現兩條規則）。 */
 var MUST_VISIT_RULES = []; /* [{chanKey, grade, weekdays:[0-6,...]}, ...]，getUTCDay()：0=日...5=五,6=六 */
+var MUST_VISIT_ADJ = [];   /* 1.57.0：[{chanKey, grade, days:[epochDay,...]}]，來自【必訪日調整】 */
+/* 某店某週的必訪日（epoch day）：這週有【必訪日調整】就用調整的日期，否則用規則的星期 */
+function _mvDaysFor(rule, period, week){
+  var p = PERIODS.filter(function(pp){ return pp.key===period; })[0];
+  if(!p) return [];
+  var startDay = _toEpochDay(p.y,p.mo,p.d) + (week-1)*7, endDay = _weekEndDay(p, week);
+  var adj = [];
+  MUST_VISIT_ADJ.forEach(function(a){
+    if(a.chanKey!==rule.chanKey || a.grade!==rule.grade) return;
+    a.days.forEach(function(d){ if(d>=startDay && d<=endDay && adj.indexOf(d)===-1) adj.push(d); });
+  });
+  if(adj.length) return adj.sort(function(x,y){ return x-y; });
+  return _mustVisitDaysForCol(period, week, rule.weekdays);
+}
 /* 1.24.0：原本總覽表「🚨必訪缺」欄／手機必訪卡片都寫死只在 ck==='量販'
    時才顯示，換算成通路名稱之後就會判斷錯誤（新通路即使有設必訪規則也
    不會顯示這格，沒設規則的舊通路名稱反而繼續顯示）。改成完全依
@@ -3478,7 +3508,7 @@ function _mustVisitStatusForCol(s, period, week){
   var rule = _mustVisitRuleForStore(s, period, week);
   if(!rule) return null;
   var today = _todayEpochDay();
-  var days = _mustVisitDaysForCol(period, week, rule.weekdays).map(function(day){
+  var days = _mvDaysFor(rule, period, week).map(function(day){
     return { day:day, dow:new Date(day*86400000).getUTCDay(), visited:_hasVisitOnDay(s.code, day), isPast: today>day };
   });
   /* 1.56.0：每天三種狀態統一在這裡判斷，畫面與統計都看 d.miss／d.waived，不各自用 !visited&&isPast：
@@ -5414,6 +5444,7 @@ function _buildDayBoxCells(s, period, week, stdN, actual){
   var weekEndDay = _weekEndDay(p, week);
   /* 1.56.0：擇一規則這週已在某個必訪日到店，其他必訪日就不用再留白格 */
   var mvDone = mustVisit && mvRule.anyOne && (_mustVisitStatusForCol(s, period, week) || []).done;
+  var mvDays = mustVisit ? _mvDaysFor(mvRule, period, week) : [];   /* 1.57.0：含【必訪日調整】 */
   var days = [];
   for(var i=0;i<7;i++){
     var day = startDay+i;
@@ -5423,7 +5454,7 @@ function _buildDayBoxCells(s, period, week, stdN, actual){
     var dow = new Date(day*86400000).getUTCDay();
     var visited = !isOutOfRange && _hasVisitOnDay(s.code, day);
     var isPastDay = day < today;
-    var isForceWhite = !isOutOfRange && mustVisit && !mvDone && !isPastDay && !visited && mvRule.weekdays.indexOf(dow)!==-1;
+    var isForceWhite = !isOutOfRange && mustVisit && !mvDone && !isPastDay && !visited && mvDays.indexOf(day)!==-1;
     days.push({ day:day, dow:dow, visited:visited, isPastDay:isPastDay, isForceWhite:isForceWhite, isOutOfRange:isOutOfRange });
   }
   var neededWhite = Math.max(0, stdN-actual);
