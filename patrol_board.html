@@ -1,9 +1,11 @@
 <!--
 ════════════════════════════════════════════════════════════
   patrol_board.html ─ 節慶專案巡補頻次型看板
-  版本：Ver. 1.55.3 ｜ 建立：2026-07-20 ｜ 最後更新：2026-12-16
+  版本：Ver. 1.56.0 ｜ 建立：2026-07-20 ｜ 最後更新：2026-12-20
   （1.55.2：處理層「巡補日期」是純文字時也讀得到，見 _cellDateParts）
   （1.55.3：手機單位導引記住上次選的營業處／所／業務員，見 openMobileGate）
+  （1.56.0：【必訪規則】必訪星期可寫「4/5」＝擇一到店即可；「4,5」仍是每天都要。
+    使用者 2026-12-20 定調量販A四、五擇一。判斷集中在 _mustVisitStatusForCol 的 d.miss／d.waived）
 
 【檔案定位】
   ‧ 單一 HTML 檔案，純前端 JS，透過 gviz API 讀同一份試算表兩分頁，
@@ -2488,15 +2490,17 @@ function _applyBoardConfig(sections){
     var comboKey = r[0]+'｜'+r[1];
     if(mvSeen[comboKey]) _cfgDiagPush('必訪規則', 'warn', '通路「'+r[0]+'」＋等級「'+r[1]+'」重複出現，只有第一條規則會生效，這一列被忽略。', r[7]);
     mvSeen[comboKey] = true;
-    var weekdaysChk = String(r[2]||'').split(',').map(function(x){ return parseInt(String(x).trim(), 10); }).filter(function(n){ return !isNaN(n); });
+    var weekdaysChk = String(r[2]||'').split(/[,，\/／]/).map(function(x){ return parseInt(String(x).trim(), 10); }).filter(function(n){ return !isNaN(n); });
     if(r[2] && !weekdaysChk.length) _cfgDiagPush('必訪規則', 'warn', '必訪星期「'+r[2]+'」解析不出任何有效數字（0=日…6=六），這條規則形同沒有指定必訪日。', r[7]);
   });
   var mvRows = (sections['必訪規則']||[]).filter(function(r){ return r[0] && r[1]; });
+  /* 1.56.0：必訪星期用逗號分隔＝每一天都要到（例 5,6）；用斜線分隔＝擇一到店即可（例 4/5，四或五去一天就算） */
   MUST_VISIT_RULES = mvRows.map(function(r){
-    var weekdays = String(r[2]||'').split(',')
+    var txt = String(r[2]||'');
+    var weekdays = txt.split(/[,，\/／]/)
       .map(function(x){ return parseInt(String(x).trim(), 10); })
       .filter(function(n){ return !isNaN(n); });
-    return { chanKey:r[0], grade:r[1], weekdays:weekdays };
+    return { chanKey:r[0], grade:r[1], weekdays:weekdays, anyOne:/[\/／]/.test(txt) };
   });
   _cfgDiagBadge();
 }
@@ -3474,9 +3478,42 @@ function _mustVisitStatusForCol(s, period, week){
   var rule = _mustVisitRuleForStore(s, period, week);
   if(!rule) return null;
   var today = _todayEpochDay();
-  return _mustVisitDaysForCol(period, week, rule.weekdays).map(function(day){
+  var days = _mustVisitDaysForCol(period, week, rule.weekdays).map(function(day){
     return { day:day, dow:new Date(day*86400000).getUTCDay(), visited:_hasVisitOnDay(s.code, day), isPast: today>day };
   });
+  /* 1.56.0：每天三種狀態統一在這裡判斷，畫面與統計都看 d.miss／d.waived，不各自用 !visited&&isPast：
+     - 每天都要（逗號）：過了那天沒到店＝miss
+     - 擇一（斜線）：這週任一必訪日到店，其他天＝waived（不用去）；全部必訪日都過了還沒到店，
+       只在最後一天記一次 miss（這週算一次未達，不是每天各算一次） */
+  var anyVisited = days.some(function(d){ return d.visited; });
+  var allPast = days.length && days.every(function(d){ return d.isPast; });
+  days.forEach(function(d, i){
+    if(rule.anyOne){
+      d.waived = anyVisited && !d.visited;
+      d.miss = !anyVisited && allPast && i===days.length-1;
+    } else {
+      d.waived = false;
+      d.miss = !d.visited && d.isPast;
+    }
+  });
+  days.anyOne = !!rule.anyOne;
+  days.done = anyVisited;
+  days.failed = !!rule.anyOne && !anyVisited && allPast;   /* 擇一：整週都沒到店（徽章每天都標 ✖，統計只算一次） */
+  return days;
+}
+/* 必訪徽章（桌機格子、手機卡片共用） */
+function _mvBadgeHtml(days){
+  return '<div class="mv-row">' + days.map(function(d){
+    var lbl = DOW_LABELS[d.dow];
+    var bad = d.miss || days.failed;
+    var cls = d.visited ? 'mv-ok' : (d.waived ? 'mv-ok' : (bad ? 'mv-miss' : 'mv-pending'));
+    var icon = d.visited ? '✓' : (d.waived ? '－' : (bad ? '✖' : '·'));
+    var title = lbl+'必訪：'+(d.visited ? '已到店'
+      : d.waived ? '本週已在另一個必訪日到店，這天不用去'
+      : bad ? (days.anyOne ? '⚠️本週必訪日都沒到店' : '⚠️未到店（必訪日已過）')
+      : (d.isPast ? '未到店，本週其他必訪日到店也可以' : '尚未到期'));
+    return '<span class="mv-badge '+cls+'" title="'+esc(title)+'">'+lbl+icon+'</span>';
+  }).join('') + '</div>';
 }
 
 /* ════ 量販A「五六必訪」稽核統計（1.9.7 新增）════════════════════════
@@ -3499,9 +3536,9 @@ function _mvWeekStatus(s, period, week){
   if(!days) return null;
   var today = _todayEpochDay();
   return {
-    violated: days.some(function(d){ return d.isPast && !d.visited; }),
+    violated: days.some(function(d){ return d.miss; }),
     anyPast: days.some(function(d){ return d.isPast; }),
-    pendingToday: days.some(function(d){ return !d.isPast && d.day===today && !d.visited; })
+    pendingToday: days.some(function(d){ return !d.isPast && d.day===today && !d.visited && !d.waived; })
   };
 }
 /* 單店的「連續未達週數」：把全部檔期的週次依時間順序排好
@@ -5375,6 +5412,8 @@ function _buildDayBoxCells(s, period, week, stdN, actual){
      _classifyParts 本來就不會把這幾天的巡補紀錄算進 actual，這裡的
      視覺呈現要跟那份計算邏輯一致，不能讓格子看起來「可以打卡」。 */
   var weekEndDay = _weekEndDay(p, week);
+  /* 1.56.0：擇一規則這週已在某個必訪日到店，其他必訪日就不用再留白格 */
+  var mvDone = mustVisit && mvRule.anyOne && (_mustVisitStatusForCol(s, period, week) || []).done;
   var days = [];
   for(var i=0;i<7;i++){
     var day = startDay+i;
@@ -5384,7 +5423,7 @@ function _buildDayBoxCells(s, period, week, stdN, actual){
     var dow = new Date(day*86400000).getUTCDay();
     var visited = !isOutOfRange && _hasVisitOnDay(s.code, day);
     var isPastDay = day < today;
-    var isForceWhite = !isOutOfRange && mustVisit && !isPastDay && !visited && mvRule.weekdays.indexOf(dow)!==-1;
+    var isForceWhite = !isOutOfRange && mustVisit && !mvDone && !isPastDay && !visited && mvRule.weekdays.indexOf(dow)!==-1;
     days.push({ day:day, dow:dow, visited:visited, isPastDay:isPastDay, isForceWhite:isForceWhite, isOutOfRange:isOutOfRange });
   }
   var neededWhite = Math.max(0, stdN-actual);
@@ -5546,8 +5585,8 @@ function render(){
       /* 1.9.6：必訪日狀態跟「次數達標與否」是分開算的兩套判斷（見檔頭
          【稽核用必訪日規則】），非量販A店 mv 為 null，格子照舊不受影響 */
       var mv = _mustVisitStatusForCol(s, c.period, c.week);
-      if(mv) mvMissTotal += mv.filter(function(d){ return !d.visited && d.isPast; }).length;
-      /* 1.30.0：這一格是否「本店還沒達標，但所屬分組已經達到縮減後家數
+      if(mv) mvMissTotal += mv.filter(function(d){ return d.miss; }).length;
+/* 1.30.0：這一格是否「本店還沒達標，但所屬分組已經達到縮減後家數
          門檻」——只會發生在「不足整週」折算週（groupRemain 只有這種週次
          才會 triggered），是 anyColStillUnmet 判斷的鏡像（該不該算進「未達」
          跟「該不該在格子上貼友善標籤」本來就是同一件事的兩面），一併存進
@@ -5754,14 +5793,8 @@ function render(){
          徽章會是重複資訊；只有「依次數」視角（格子看不出日期）才需要。 */
       var mvHtml = '', mvCellCls = '';
       if(cs.mv && CELL_VIEW!=='day'){
-        mvHtml = '<div class="mv-row">' + cs.mv.map(function(d){
-          var lbl = DOW_LABELS[d.dow];
-          var cls = d.visited ? 'mv-ok' : (d.isPast ? 'mv-miss' : 'mv-pending');
-          var icon = d.visited ? '✓' : (d.isPast ? '✖' : '·');
-          var title = lbl+'必訪：'+(d.visited ? '已到店' : (d.isPast ? '⚠️未到店（必訪日已過）' : '尚未到期'));
-          return '<span class="mv-badge '+cls+'" title="'+esc(title)+'">'+lbl+icon+'</span>';
-        }).join('') + '</div>';
-        if(cs.mv.some(function(d){ return !d.visited && d.isPast; })) mvCellCls = ' mv-alert-cell';
+        mvHtml = _mvBadgeHtml(cs.mv);
+        if(cs.mv.some(function(d){ return d.miss; })) mvCellCls = ' mv-alert-cell';
       }
       /* 1.23.0：單週已達標小標籤——只看「這一格」自己的 std/actual，跟「次數
          合計」欄的紅色未達標徽章（看整個篩選檔期總計）是分開的兩套判斷，故意
@@ -5868,7 +5901,7 @@ function render(){
     var mGroupMet = mCol ? _cellGroupMet(rd.s, mCol.period, mCol.week, mStdBase, mStd, mActual) : false;
     var mUnmet = mStd>0 && mDone<mStd && mIsPastWeek && !mGroupMet;
     var mMv = mCol ? _mustVisitStatusForCol(rd.s, mCol.period, mCol.week) : null;
-    var mMvMiss = !!(mMv && mMv.some(function(d){ return !d.visited && d.isPast; }));
+    var mMvMiss = !!(mMv && mMv.some(function(d){ return d.miss; }));
     /* 1.29.0：手機卡片同步標「折算週」——邏輯跟桌機 colMeta.isProrated 完全
        一樣，只是手機一次只看 MOBILE_SEL 這一週，另外算一次即可。 */
     var mCp = mCol ? PERIODS.filter(function(pp){ return pp.key===mCol.period; })[0] : null;
@@ -5878,13 +5911,7 @@ function render(){
       : _buildBoxCells(mActual, mStd, mIsPastWeek, mIsProrated ? _weekDayCount(mCp, mCol.week) : 7));
     var mMvHtml = '';
     if(mMv && CELL_VIEW!=='day'){
-      mMvHtml = '<div class="mv-row">' + mMv.map(function(d){
-        var lbl = DOW_LABELS[d.dow];
-        var cls = d.visited ? 'mv-ok' : (d.isPast ? 'mv-miss' : 'mv-pending');
-        var icon = d.visited ? '✓' : (d.isPast ? '✖' : '·');
-        var title = lbl+'必訪：'+(d.visited ? '已到店' : (d.isPast ? '⚠️未到店（必訪日已過）' : '尚未到期'));
-        return '<span class="mv-badge '+cls+'" title="'+esc(title)+'">'+lbl+icon+'</span>';
-      }).join('') + '</div>';
+      mMvHtml = _mvBadgeHtml(mMv);
     }
     var mRateClass = mStd===0 ? 'm-rate-none' : (mDone>=mStd ? 'm-rate-full' : (mDone>0 ? 'm-rate-part' : 'm-rate-zero'));
     var gradeLineHtml = rd.std===undefined ? '<span class="unknown-grade">'+esc(rd.s.grade||'未設定')+' ⚠️</span>' : esc(rd.gradeLabel);
@@ -6215,7 +6242,7 @@ function _staffStatsData(staffName){
       var stdN = stdC===undefined?0:_stdForCol(c.period, c.week, stdC); /* 1.28.0：改回原始折算次數，理由同上。 */
       exp += stdN; stdDone += Math.min(actual,stdN); extra += (stdN>0 ? Math.max(0,actual-stdN) : 0);
       var mv = _mustVisitStatusForCol(s, c.period, c.week);
-      if(mv) mvMissTotal += mv.filter(function(d){ return !d.visited && d.isPast; }).length;
+      if(mv) mvMissTotal += mv.filter(function(d){ return d.miss; }).length;
     });
     if(std!==undefined || _hasGradeOv(s)){ totalExp+=exp; totalStdDone+=stdDone; totalExtra+=extra; }
     var rate = exp>0 ? (stdDone/exp*100) : 0;
@@ -6652,7 +6679,7 @@ function _summaryForShare(){
       var stdN = stdC===undefined?0:_stdForCol(c.period, c.week, stdC); /* 1.28.0：改回原始折算次數，理由同上。 */
       exp += stdN; stdDone += Math.min(actual,stdN); extra += (stdN>0 ? Math.max(0,actual-stdN) : 0);
       var mv = _mustVisitStatusForCol(s, c.period, c.week);
-      if(mv) mvMissTotal += mv.filter(function(d){ return !d.visited && d.isPast; }).length;
+      if(mv) mvMissTotal += mv.filter(function(d){ return d.miss; }).length;
     });
     if(std!==undefined || _hasGradeOv(s)){ totalExp+=exp; totalStdDone+=stdDone; totalExtra+=extra; }
     return { store:s, exp:exp, stdDone:stdDone, extra:extra, mvMissTotal:mvMissTotal, rate: exp>0?(stdDone/exp*100):0 };
