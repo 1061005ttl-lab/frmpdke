@@ -1,7 +1,8 @@
 <!--
 ================================================================================
   全聯18天推廣進度看板 (award_board.html)
-  版本：Ver. 1.15.0 ｜ 最後更新：2026-12-29 (新增【成長模式】＋年度選擇：
+  版本：Ver. 1.15.1 ｜ 最後更新：2026-12-29 (「待建檔（營業處）」＝SAP 有訂單、業務還沒建客戶資料的店，由清冊程式自動產生：箱數照算進合計，但不算一位訪員——排最後、不列排行、不計人數、不核發。
+   Ver. 1.15.0：新增【成長模式】＋年度選擇：
         排序列左邊「🏆 品評｜📈 成長」切換，任何年度都能用，會記住上次選的（使用者 2026-12-29）：
         ・品評模式（預設）＝目標、品評、預計核發、得獎PDF，計算與畫面不變。
         ・成長模式＝目標改「去年同期」（不加增量箱數）、品評改「成長」＋成長率，
@@ -738,7 +739,7 @@ body.mode-growth .pc-unit { flex-shrink:1; min-width:0; overflow:hidden; text-ov
   <button class="tb-btn" onclick="openPersonTable()" id="ptbl-btn" style="background:rgba(74,122,85,.1);border-color:rgba(74,122,85,.3);color:#2d5a38;">👤 人員表</button>
   <button class="tb-btn" onclick="openYearGrowth()" id="yg-btn" style="background:rgba(26,115,232,.08);border-color:rgba(26,115,232,.3);color:#1a4fa0;">📈 年度成長</button>
   <div id="tb-right">
-    <div id="ver-ts">Ver. 1.15.0 (2026-12-29)</div>
+    <div id="ver-ts">Ver. 1.15.1 (2026-12-29)</div>
     <button class="tb-btn" onclick="mainCopyLine()" id="btn-main-line">💬 LINE</button>
     <button class="tb-btn" onclick="mainScreenshot()" id="btn-main-shot">📸 截圖</button>
     <button class="tb-btn" onclick="downloadXLSX()">📥 XLSX</button>
@@ -1489,6 +1490,10 @@ function getQMonths(q){
 }
 
 /* \u2550\u2550 \u4EBA\u54E1\u8CC7\u6599 \u2550\u2550 */
+/* 待建檔：箱數照算，但不是一位訪員 */
+function _isPend(n){return String(n).indexOf('待建檔')===0;}
+function _ppl(a,k){return a.filter(function(x){return !_isPend(x[k]);}).length;}
+
 function getPersonList(){
   var map={};
   var qMonths=curQ?getQMonths(curQ):null;
@@ -1570,6 +1575,8 @@ function render(){
     return qd.totalEvalRaw;
   }
   cards.sort(function(a,b){
+    var ap=_isPend(a.staff), bp=_isPend(b.staff);
+    if(ap!==bp) return ap?1:-1;
     var aem=a.qData.evalMonths.length, bem=b.qData.evalMonths.length;
     var aLow=(aem<_minM()), bLow=(bem<_minM());
     if(aLow!==bLow) return aLow?1:-1;
@@ -1585,7 +1592,7 @@ function render(){
   var posSum=0;
   cards.forEach(function(c){
     var qd=c.qData;
-    if(qd.evalMonths.length<2) return;
+    if(qd.evalMonths.length<2||_isPend(c.staff)) return;
     var ter=qd.totalEvalRaw;
     if(ter===null) return;
     var val=Math.ceil(fmt1(ter));
@@ -1594,13 +1601,13 @@ function render(){
   var countEl=document.getElementById('gb-count');
   if(isGrowth()){
     var gC=0,gL=0,up=0,dn=0;
-    cards.forEach(function(c){var qd=c.qData;gC+=qd.totalCur;gL+=qd.totalTgt;if(qd.totalEval>0)up++;else if(qd.totalEval<0)dn++;});
+    cards.forEach(function(c){var qd=c.qData;gC+=qd.totalCur;gL+=qd.totalTgt;if(_isPend(c.staff))return;if(qd.totalEval>0)up++;else if(qd.totalEval<0)dn++;});
     var gD=gC-gL;
-    countEl.innerHTML='顯示 <b>'+cards.length+'</b> 人&emsp;成長合計 <b style="color:'+(gD>=0?'var(--green)':'var(--red)')+'">'+_ygSg(gD)+'</b> 箱（'+_ygPct(_rate(gD,gL))+'）&emsp;成長 <b>'+up+'</b> 人・衰退 <b>'+dn+'</b> 人';
+    countEl.innerHTML='顯示 <b>'+_ppl(cards,'staff')+'</b> 人&emsp;成長合計 <b style="color:'+(gD>=0?'var(--green)':'var(--red)')+'">'+_ygSg(gD)+'</b> 箱（'+_ygPct(_rate(gD,gL))+'）&emsp;成長 <b>'+up+'</b> 人・衰退 <b>'+dn+'</b> 人';
     updateRank(pMap);
     return;
   }
-  countEl.innerHTML='顯示 <b>'+cards.length+'</b> 人&emsp;🎁 預計核發 <b style="color:var(--pos)">+'+posSum+'</b> 箱';
+  countEl.innerHTML='顯示 <b>'+_ppl(cards,'staff')+'</b> 人&emsp;🎁 預計核發 <b style="color:var(--pos)">+'+posSum+'</b> 箱';
 
   updateRank(pMap);
 }
@@ -2105,7 +2112,7 @@ function makeCard(c){
   var em=qd.evalMonths.length;
 
   var bigNum, teCls;
-  if(em<_minM()){
+  if(em<_minM()||(!isGrowth()&&_isPend(c.staff))){
     bigNum='\u2014'; teCls='nil';
   } else {
     if(ter===null){ bigNum='\u2014'; teCls='nil'; }
@@ -2664,7 +2671,7 @@ function updateRank(pMap){
       else { dispVal=0; dispStr='0'; }
     }
     return{staff:staff,area:staffMap[staff].area,office:staffMap[staff].office,dispVal:dispVal,dispStr:dispStr,rate:_rate(qd.totalEval,qd.totalTgt)};
-  }).filter(function(x){return x.dispVal!==null;}).sort(function(a,b){return b.dispVal-a.dispVal;});
+  }).filter(function(x){return x.dispVal!==null&&!_isPend(x.staff);}).sort(function(a,b){return b.dispVal-a.dispVal;});
 
   if(!ranked.length){
     content.innerHTML='<div style="padding:16px;font-size:13px;color:var(--sub);text-align:center;">'+(isGrowth()?'尚無資料':'尚無有效品評資料')+'</div>';
@@ -3311,6 +3318,8 @@ function _personTableHTML(persons){
   /* 排序 helper：依 _ptSort 欄位排序，evalMonths<2（品評尚不成立）者沉底，與主頁排序邏輯一致 */
   function sortPersons(arr){
     return arr.slice().sort(function(a,b){
+      var ap=_isPend(a.displayName),bp=_isPend(b.displayName);
+      if(ap!==bp) return ap?1:-1;
       var aLow=(a.qd.evalMonths.length<_minM())?1:0;
       var bLow=(b.qd.evalMonths.length<_minM())?1:0;
       if(aLow!==bLow) return aLow-bLow;
@@ -3332,7 +3341,7 @@ function _personTableHTML(persons){
   var allShown=[];
   sortAreas(Object.keys(groups)).forEach(function(areaName){
     var arr=sortPersons(groups[areaName]);
-    tbody+='<tr><td colspan="'+NCOLS+'" style="padding:6px 10px;font-size:11px;font-weight:900;color:#3a6a45;background:#edf5ed;border-top:2px solid #c0d8c0;border-bottom:1px solid #cce0cc;">🏢 '+esc(areaName)+'　<span style="font-weight:500;color:#888;">'+arr.length+' 人</span></td></tr>';
+    tbody+='<tr><td colspan="'+NCOLS+'" style="padding:6px 10px;font-size:11px;font-weight:900;color:#3a6a45;background:#edf5ed;border-top:2px solid #c0d8c0;border-bottom:1px solid #cce0cc;">🏢 '+esc(areaName)+'　<span style="font-weight:500;color:#888;">'+_ppl(arr,'displayName')+' 人</span></td></tr>';
     arr.forEach(function(p){
       allShown.push(p);
       var qd=p.qd;
@@ -3355,9 +3364,9 @@ function _personTableHTML(persons){
         (isGrowth()?'<td style="'+tdS+'" class="'+teCls+'">'+_ygPct(_rate(qd.totalEval,qd.totalTgt))+'</td>':'')+
       '</tr>';
     });
-    tbody+=makeSubtot('　小計 '+arr.length+' 人',arr,'background:#edf5ed;font-weight:900;border-top:1.5px solid #c0d8c0;');
+    tbody+=makeSubtot('　小計 '+_ppl(arr,'displayName')+' 人',arr,'background:#edf5ed;font-weight:900;border-top:1.5px solid #c0d8c0;');
   });
-  tbody+=makeSubtot('🔢 總計 '+allShown.length+' 人',allShown,'background:#c2dfc2;font-weight:900;border-top:3px solid #5a9a5a;');
+  tbody+=makeSubtot('🔢 總計 '+_ppl(allShown,'displayName')+' 人',allShown,'background:#c2dfc2;font-weight:900;border-top:3px solid #5a9a5a;');
   tbody+='</tbody>';
   _ptCurrentPersons=persons;
   return '<table style="border-collapse:collapse;font-size:13px;min-width:100%;">'+thead+tbody+'</table>';
@@ -3431,7 +3440,7 @@ function _ptRefresh(){
   _ptBuildOfficeChips();
   var persons=_buildPersonTableData();
   var scopeLabel=_ptOfficeFilter||_ptAreaFilter||fOffice||fArea||'全體';
-  document.getElementById('ptbl-subtitle').textContent=_pq()+'　'+scopeLabel+'　共 '+persons.length+' 人';
+  document.getElementById('ptbl-subtitle').textContent=_pq()+'　'+scopeLabel+'　共 '+_ppl(persons,'displayName')+' 人';
   document.getElementById('ptbl-body').innerHTML=_personTableHTML(persons);
   document.querySelectorAll('#ptbl-office-row .nav-chip').forEach(function(b){
     b.classList.toggle('on',b.textContent===(_ptOfficeFilter||'全所'));
@@ -3445,7 +3454,7 @@ function openPersonTable(){
   var persons=_buildPersonTableData();
   var scopeLabel=fOffice?fOffice:(fArea?fArea:'全體');
   document.getElementById('ptbl-title').textContent='👤 人員彙整表';
-  document.getElementById('ptbl-subtitle').textContent=_pq()+'　'+scopeLabel+'　共 '+persons.length+' 人';
+  document.getElementById('ptbl-subtitle').textContent=_pq()+'　'+scopeLabel+'　共 '+_ppl(persons,'displayName')+' 人';
   document.getElementById('ptbl-body').innerHTML=_personTableHTML(persons);
   _ptBuildOfficeChips();
   modal.style.display='flex';
@@ -3481,7 +3490,7 @@ function personTableCopyLine(){
   var sC=_ptCurrentPersons.reduce(function(s,p){return s+p.qd.totalCur;},0);
   var sT=Math.round(_ptCurrentPersons.reduce(function(s,p){return s+p.qd.totalTgt;},0)*3)/3;
   var sE=Math.round(_ptCurrentPersons.reduce(function(s,p){return s+(p.qd.totalEval||0);},0)*3)/3;
-  lines.push('合計 '+_ptCurrentPersons.length+' 人：當期 '+sC+' / '+(isGrowth()?'去年同期':'目標')+' '+_fracText(sT)+' / '+_eS()+' '+(sE>0?'+':'')+_fracText(sE)+(isGrowth()?'（'+_ygPct(_rate(sE,sT))+'）':''));
+  lines.push('合計 '+_ppl(_ptCurrentPersons,'displayName')+' 人：當期 '+sC+' / '+(isGrowth()?'去年同期':'目標')+' '+_fracText(sT)+' / '+_eS()+' '+(sE>0?'+':'')+_fracText(sE)+(isGrowth()?'（'+_ygPct(_rate(sE,sT))+'）':''));
   _doCopy(lines.join('\n'), btn);
 }
 
@@ -3610,7 +3619,7 @@ function _getAwardWinners(){
     var qd=p.qd, em=qd.evalMonths.length, ter=qd.totalEvalRaw;
     /* 與畫面「🎁預計核發+N箱」計數邏輯完全一致：先fmt1再Math.ceil，避免極小正數(如0.03)
        在兩處判斷不一致（畫面沒算進+N箱，PDF卻誤列為得獎人） */
-    return em>=2 && ter!==null && Math.ceil(fmt1(ter))>0;
+    return em>=2 && !_isPend(p.displayName) && ter!==null && Math.ceil(fmt1(ter))>0;
   });
 }
 /* 組裝單一得獎者的PDF內容容器：標頭徽章 → 個人卡片(彙整) → 店家明細 */
@@ -4017,6 +4026,8 @@ function _ygCtrl(){
 function _ygSorted(){
   var c=_ygS.col,d=_ygS.dir;
   return _ygList.slice().sort(function(a,b){
+    var ap=_isPend(a.name),bp=_isPend(b.name);
+    if(ap!==bp) return ap?1:-1;
     var av=c==='name'?a.name:(a[c]===null?-Infinity:a[c]),bv=c==='name'?b.name:(b[c]===null?-Infinity:b[c]);
     if(av===bv)return a.name>b.name?1:-1;
     return (av>bv?1:-1)*(c==='name'?-d:d);
@@ -4035,7 +4046,7 @@ function _ygRefresh(){
   _ygCtrl();
   _ygList=_ygCompute();
   var s=_ygS,list=_ygSorted();
-  document.getElementById('yg-subtitle').textContent=(s.year?s.year+'年　':'')+s.from+'月～'+s.to+'月　共 '+list.length+' 人';
+  document.getElementById('yg-subtitle').textContent=(s.year?s.year+'年　':'')+s.from+'月～'+s.to+'月　共 '+_ppl(list,'name')+' 人';
   var th='padding:7px 10px;font-size:11px;font-weight:800;color:#444;background:#eef3fa;border-bottom:2px solid #c9d6ea;white-space:nowrap;position:sticky;top:0;z-index:2;cursor:pointer;';
   function H(c,l,left){var on=s.col===c;return '<th style="'+th+(left?'text-align:left;':'text-align:right;')+(on?'background:#dce8fa;':'')+'" onclick="ygSort(\''+c+'\')">'+l+(on?(s.dir===-1?' ↓':' ↑'):' ⇅')+'</th>';}
   var h='<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>'+H('name','業務員',1)+'<th style="'+th+'text-align:left;cursor:default;">營業處／所</th>'+H('nStores','店數')+H('last','去年同期')+H('cur','當期')+H('growth','成長CTN')+H('rate','成長率')+'</tr></thead><tbody>';
@@ -4047,7 +4058,7 @@ function _ygRefresh(){
     if(s.open[p.name])h+='<tr><td colspan="7" style="background:#fafcff;border-bottom:1px solid #e3e9f3;">'+_ygDetail(p)+'</td></tr>';
   });
   var tg=tC-tL,tr=tL>0?tg/tL:null,tt='padding:8px 10px;text-align:right;font-weight:900;background:#eef3fa;border-top:2px solid #c9d6ea;';
-  h+='<tr><td style="'+tt+'text-align:left;" colspan="3">合計 '+list.length+' 人</td><td style="'+tt+'">'+_ygR(tL)+'</td><td style="'+tt+'">'+_ygR(tC)+'</td><td style="'+tt+'color:'+_ygCl(tg)+';">'+_ygSg(tg)+'</td><td style="'+tt+'color:'+_ygCl(tg)+';">'+_ygPct(tr)+'</td></tr></tbody></table>';
+  h+='<tr><td style="'+tt+'text-align:left;" colspan="3">合計 '+_ppl(list,'name')+' 人</td><td style="'+tt+'">'+_ygR(tL)+'</td><td style="'+tt+'">'+_ygR(tC)+'</td><td style="'+tt+'color:'+_ygCl(tg)+';">'+_ygSg(tg)+'</td><td style="'+tt+'color:'+_ygCl(tg)+';">'+_ygPct(tr)+'</td></tr></tbody></table>';
   if(!list.length)h='<div style="padding:40px;text-align:center;color:#999;">此區間無資料</div>';
   document.getElementById('yg-body').innerHTML=h;
 }
