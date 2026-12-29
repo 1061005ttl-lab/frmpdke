@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v627', time: '2026-12-17 10:00' };
+const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
 (function () {
   function fmtTw(d) {
     try {
@@ -6547,6 +6547,13 @@ const APP_BUILD = { war: 1, ver: 'v627', time: '2026-12-17 10:00' };
         return map;
     }
 
+    // v628：CVS 某月算不算「沒查核」——只有〇（有查核）才算有效訪頻；▲（到店沒查核）跟 ✕（沒到店）一樣算沒做到。
+    // 「-」（該月無客戶資料）不算。達成判定與進度總覽的達標日共用這一支（使用者 2026-12-29：▲ 不能算有效訪頻）。
+    function cvsMonthMissed(d, m) {
+        const st = (d.history || {})[m] || '-';
+        return st !== '〇' && st !== '-';
+    }
+
     function buildCvsTrackerData(stores, logs) {
         // v627：換號的店先改成統一代碼（複製一份，不動原資料），舊代碼記在 mergedFrom
         const codeMap = cvsCodeMergeMap(stores);
@@ -6616,8 +6623,8 @@ const APP_BUILD = { war: 1, ver: 'v627', time: '2026-12-17 10:00' };
             const m1Status = store.history[m1] || '-';
 
             // 「-」＝完全中性「不適用」，不列入判定（見備忘3）。判定邏輯：3個月視窗內實際有
-            // 資料卻沒查（✕）累積 <2個月→達成，>=2個月→未達成；「-」月份不計入計算。
-            const missCount = topMonths.filter(m => (store.history[m] || '-') === '✕').length;
+            // 資料卻沒查核（✕ 或 ▲，v628）累積 <2個月→達成，>=2個月→未達成；「-」月份不計入計算。
+            const missCount = topMonths.filter(m => cvsMonthMissed(store, m)).length;
 
             if (m1Status === '-') store.result = '━'; // 本月無客戶資料：未開店／結束營業／不同等級，不適用
             else if (missCount >= 2) store.result = '✖'; // 3 個月視窗內累積 2 個月（含）以上未查 → 未達成
@@ -8044,7 +8051,7 @@ const APP_BUILD = { war: 1, ver: 'v627', time: '2026-12-17 10:00' };
     function getGanttDayFn(key, p) {
         const cfg = CHANNELS[key];
         if (key === 'cvs') return d => {
-            const others = (topMonths || []).slice(1).filter(m => ((d.history || {})[m] || '-') === '✕').length;
+            const others = (topMonths || []).slice(1).filter(m => cvsMonthMissed(d, m)).length;
             return others === 0 ? 0 : (d.firstAuditDay != null ? d.firstAuditDay : null);
         };
         if (cfg.hasAchievement) {
