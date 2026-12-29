@@ -1,7 +1,8 @@
 <!--
 ================================================================================
   全聯18天推廣進度看板 (award_board.html)
-  版本：Ver. 1.15.1 ｜ 最後更新：2026-12-29 (「待建檔（營業處）」＝SAP 有訂單、業務還沒建客戶資料的店，由清冊程式自動產生：箱數照算進合計，但不算一位訪員——排最後、不列排行、不計人數、不核發。
+  版本：Ver. 1.16.0 ｜ 最後更新：2026-12-29 (①只下載最新年度，點舊年度才去讀；②手機第一次開先選範圍「處→所→人」並記住（localStorage award_scope），只縮小畫面，資料仍是全台，所以選了人也看得到全台／處內名次；③排行同分同名次。
+   Ver. 1.15.1：「待建檔（營業處）」＝SAP 有訂單、業務還沒建客戶資料的店，由清冊程式自動產生：箱數照算進合計，但不算一位訪員——排最後、不列排行、不計人數、不核發。
    Ver. 1.15.0：新增【成長模式】＋年度選擇：
         排序列左邊「🏆 品評｜📈 成長」切換，任何年度都能用，會記住上次選的（使用者 2026-12-29）：
         ・品評模式（預設）＝目標、品評、預計核發、得獎PDF，計算與畫面不變。
@@ -710,6 +711,22 @@ body.mode-growth .pc-table th { white-space:nowrap; }
 body.mode-growth .pc-unit { flex-shrink:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 @media (min-width: 768px) { body.mode-growth .person-card { width:calc(25% - 10px); min-width:300px; } }
 #y-wrap { display:none; align-items:center; gap:5px; flex-shrink:0; }
+/* Ver.1.16.0 手機範圍（body.is-m＝手機；sc-b／sc-o／sc-s＝範圍選到處／所／人） */
+#scope-bar { display:none; align-items:center; justify-content:space-between; gap:8px; padding:7px 12px; background:#fff; border-bottom:1px solid rgba(0,0,0,.08); }
+body.is-m #scope-bar { display:flex; }
+#scope-txt { font-size:14px; font-weight:800; color:#222; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#scope-bar button { flex-shrink:0; font-family:inherit; font-size:13px; font-weight:800; color:#2d5a38; background:#fff; border:1.5px solid #4a7a55; border-radius:99px; padding:6px 14px; cursor:pointer; }
+body.is-m.sc-o #navbars, body.is-m.sc-s #navbars { display:none; }
+body.is-m.sc-b #nav-area-row .nav-chip.all, body.is-m.sc-b #nav-area-row .nav-area-btn, body.is-m.sc-b .nav-office-divider { display:none; }
+#scope-modal { display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:850; align-items:center; justify-content:center; padding:16px; }
+#scope-modal.open { display:flex; }
+.scope-box { background:#fff; border-radius:16px; width:100%; max-width:360px; padding:20px 18px; box-sizing:border-box; color:#222; }
+.scope-box h3 { margin:0 0 12px; font-size:18px; }
+.scope-box label { display:block; margin-bottom:12px; font-size:14px; font-weight:700; }
+.scope-box select { display:block; width:100%; margin-top:4px; padding:10px; font-size:16px; font-family:inherit; color:#222; background:#fff; border:1.5px solid #999; border-radius:9px; }
+.scope-box button { width:100%; padding:12px; font-size:16px; font-weight:800; font-family:inherit; border-radius:10px; border:1.5px solid #4a7a55; background:#4a7a55; color:#fff; cursor:pointer; }
+.scope-box button.sub { margin-top:8px; background:#fff; color:#333; border-color:#999; }
+.pc-place { padding:6px 13px; font-size:13px; font-weight:700; color:#222; }
 </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
@@ -739,7 +756,7 @@ body.mode-growth .pc-unit { flex-shrink:1; min-width:0; overflow:hidden; text-ov
   <button class="tb-btn" onclick="openPersonTable()" id="ptbl-btn" style="background:rgba(74,122,85,.1);border-color:rgba(74,122,85,.3);color:#2d5a38;">👤 人員表</button>
   <button class="tb-btn" onclick="openYearGrowth()" id="yg-btn" style="background:rgba(26,115,232,.08);border-color:rgba(26,115,232,.3);color:#1a4fa0;">📈 年度成長</button>
   <div id="tb-right">
-    <div id="ver-ts">Ver. 1.15.1 (2026-12-29)</div>
+    <div id="ver-ts">Ver. 1.16.0 (2026-12-29)</div>
     <button class="tb-btn" onclick="mainCopyLine()" id="btn-main-line">💬 LINE</button>
     <button class="tb-btn" onclick="mainScreenshot()" id="btn-main-shot">📸 截圖</button>
     <button class="tb-btn" onclick="downloadXLSX()">📥 XLSX</button>
@@ -813,7 +830,7 @@ body.mode-growth .pc-unit { flex-shrink:1; min-width:0; overflow:hidden; text-ov
     <p class="m-aw"><b>【人員視角 — 誰負責哪些店？賣了多少？】</b>每張卡片代表一位業務員。卡片右上角的大數字（<b>品評CTN</b>）= 今年實際進貨 − 應達標準，綠色正數代表超標，紅色負數代表未達標。點「店家明細」可查看他每一家店、每個月的達成細節。</p>
     <p><b>【組織視角 — 這個區域整體賣得怎樣？】</b>每張卡片代表一家門市。右上角大數字（<b><span class="m-aw">增減CTN</span><span class="m-gr">成長CTN</span></b>）= 今年進貨量 − 去年進貨量。卡片下方顯示這家店的即時庫存狀況，幫助判斷是否需要追貨。訪員欄顯示當月負責的業務員姓名。進銷存資料只會顯示在資料當月所屬的那一季（例如6月的庫存快照只出現在 Q2，不會誤植到 Q1/Q3/Q4）。<br>🔴 <b>紅色邊框</b>：庫存為負數，代表店家預借、尚待補還，優先處理。<br>⚠️ <b>橘色邊框</b>：正在銷貨但庫存已歸零，需要特別關注補貨。<br>⬣ <b>紫色邊框</b>：本季完全沒有進貨也沒有銷貨，可能是新分配、已停止經營或尚未鋪貨的門市，建議確認狀況。</p>
     <hr>
-    <p><b>【上方篩選器怎麼用？】</b>點擊「北部」「桃園」等按鈕只看特定區域；點進去後可再選特定營業所；點「全部」回到整體。排序按鈕可依<span class="m-aw">品評CTN</span><span class="m-gr">成長CTN</span>、當期箱數、去年同期、庫存（組織視角）重新排列，庫存排序讓庫存最少的門市排最前面，方便快速找到需要補貨的店。</p>
+    <p><b>【上方篩選器怎麼用？】</b>點擊「北部」「桃園」等按鈕只看特定區域；點進去後可再選特定營業所；點「全部」回到整體。<b>手機</b>第一次打開會先問要看哪個處、所、人，之後會記住；要改就按上方「換範圍」。選自己時，卡片會寫你在全台和處內的名次。排序按鈕可依<span class="m-aw">品評CTN</span><span class="m-gr">成長CTN</span>、當期箱數、去年同期、庫存（組織視角）重新排列，庫存排序讓庫存最少的門市排最前面，方便快速找到需要補貨的店。</p>
     <p><b>【📊 彙整表是什麼？】</b>切到組織視角，點「📊 彙整表」開啟一張整合大表，把所有門市的業績與庫存集中呈現，適合開會逐店討論。可下載成 Excel 或截圖分享。</p>
     <p><b>【進銷存欄位怎麼看？】</b>上存＝月初庫存、進貨＝本月進貨量、退貨＝退回量、銷貨＝實際售出量、庫存＝現有剩餘、PSD＝每日銷售速度（越高代表賣越快）。資料時間顯示在區塊標題旁，確認是否為最新資料。</p>
     <hr>
@@ -821,6 +838,17 @@ body.mode-growth .pc-unit { flex-shrink:1; min-width:0; overflow:hidden; text-ov
     <p class="m-aw"><b>【🏆 得獎PDF是什麼？】</b>在「👤 人員表」視窗內點「🏆 得獎PDF」，會自動抓出本季<b>有效月份 ≥2 個月且品評CTN為正數</b>（即畫面上「🎁 預計核發 +N 箱」會算到的人）的所有人員，逐人產生一份PDF（含得獎徽章、個人業績卡片、店家明細），最後打包成一個 ZIP 檔下載，方便逐人核發或存檔。</p>
   </div>
 </div>
+
+<!-- 手機範圍（Ver.1.16.0）-->
+<div id="scope-bar"><span id="scope-txt"></span><button onclick="openScope()">換範圍</button></div>
+<div id="scope-modal" role="dialog" aria-label="選擇範圍"><div class="scope-box">
+  <h3>要看哪個範圍？</h3>
+  <label>營業處<select id="sc-b" onchange="scopeSync(1)"></select></label>
+  <label id="sc-o-row">營業所<select id="sc-o" onchange="scopeSync(2)"></select></label>
+  <label id="sc-s-row">人員<select id="sc-s"></select></label>
+  <button onclick="scopeGo()">開始看</button>
+  <button class="sub" id="sc-cancel" onclick="closeScope()">取消</button>
+</div></div>
 
 <!-- NAVBAR 營業處 -->
 <div id="navbars">
@@ -1071,7 +1099,7 @@ function sortAreas(arr){
 }
 
 /* ══ 狀態 ══ */
-var allRows=[], CI={}, curQ='', fArea='', fOffice='', _syncTime='', _rankOpen=false, _runRaf=null;
+var allRows=[], CI={}, curQ='', fArea='', fOffice='', fStaff='', _syncTime='', _rankOpen=false, _runRaf=null;
 
 /* 判斷是否為觸控裝置（手機/平板）。與 zoom 邏輯使用同一標準，
    截圖功能只在此情況下走 navigator.share；其餘一律走 clipboard 複製。 */
@@ -1084,10 +1112,10 @@ var curSort='eval';
    成長模式＝只比去年，不看目標、品評、獎勵；任何年度都能切（setMode），記在 localStorage award_mode。
    GROWTH_FROM 年起預設沒有獎勵，只有成長模式；某年確定有獎勵，把年度加進 AWARD_YEARS，就能選品評。
    成長模式沿用同一套計算：tgt＝去年同期（不加增量）、eval＝當期－去年同期。
-   _srcRows＝試算表全部年度；allRows＝目前年度（主畫面、人員表、排行、匯出都用它；只有「年度成長」視窗用 _srcRows）。 */
+   _srcRows＝已讀進來的年度（開頁只讀最新年，其他年點了才讀，見 _loadYear）；_allYears＝試算表有哪些年度；allRows＝目前年度（主畫面、人員表、排行、匯出都用它；只有「年度成長」視窗用 _srcRows）。 */
 var GROWTH_FROM=2027;
 var AWARD_YEARS=[];
-var _srcRows=[], curYear='';
+var _srcRows=[], curYear='', _allYears=[], _yearJobs={};
 var _modeSel=(new URLSearchParams(location.search)).get('mode')||'';
 try{ if(!_modeSel) _modeSel=localStorage.getItem('award_mode')||''; }catch(e){}
 function _hasAward(){ return !(Number(curYear)>=GROWTH_FROM)||AWARD_YEARS.indexOf(curYear)>=0; }
@@ -1145,8 +1173,107 @@ function _useYear(){
 }
 function setYear(y){
   if(y===curYear) return;
-  curYear=y; _useYear();
-  render(); updateGbar(); updateRank();
+  _withYear(y,function(){
+    curYear=y; _useYear();
+    render(); updateGbar(); updateRank();
+  });
+}
+/* 確定某年已讀進來再做事；沒讀過才顯示載入畫面 */
+function _withYear(y,f){
+  if(_srcRows.some(function(r){return gv(r,'year')===y;})) return f();
+  showLoading();
+  _loadYear(y).then(function(rows){
+    if(!_srcRows.some(function(r){return gv(r,'year')===y;})) _srcRows=_srcRows.concat(rows);
+    hideLoading(); f();
+  }).catch(function(err){ hideLoading(); alert(y+' 年的資料讀取失敗，請再試一次。\n'+err); });
+}
+function _gviz(q){
+  return fetch('https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:json&sheet='+encodeURIComponent(SHEET_NAME)+'&headers=0&'+q)
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+    .then(function(s){
+      var j=JSON.parse(s.slice(s.indexOf('{'),s.lastIndexOf('}')+1));
+      if(!j.table) throw new Error((j.errors&&j.errors[0]&&(j.errors[0].detailed_message||j.errors[0].message))||'讀不到資料');
+      return j.table.rows||[];
+    });
+}
+/* 一次只讀一個年度（A 欄＝年份） */
+function _loadYear(y){
+  if(!_yearJobs[y]){
+    _yearJobs[y]=_gviz('tq='+encodeURIComponent('select * where A='+Number(y))).then(function(rows){
+      return rows.map(function(row){return(row.c||[]).map(parseCellVal);})
+        .filter(function(r){return !r.every(function(v){return !v.trim();});});
+    });
+    _yearJobs[y].catch(function(){ delete _yearJobs[y]; });
+  }
+  return _yearJobs[y];
+}
+
+/* ══ 手機範圍（Ver.1.16.0）══
+   只縮小畫面，不影響下載：處、所沿用 fArea／fOffice，人用 fStaff。
+   選「人」時 fArea／fOffice 留空：他可能換過單位，名次也要跟全台比。 */
+var SCOPE_KEY='award_scope', _scope=null;
+var _isM=Math.min(screen.width,screen.height)<768||window.innerWidth<768;
+document.body.classList.toggle('is-m',_isM);
+function _scopeTree(){                       /* 處→所→人，人員放在他最近一個月的單位 */
+  var last={},t={};
+  allRows.forEach(function(r){
+    var n=gv(r,'staff'),m=parseInt(gv(r,'month'))||0;
+    if(n&&!_isPend(n)&&(!last[n]||m>last[n].m)) last[n]={m:m,b:gv(r,'area'),o:gv(r,'office')};
+  });
+  Object.keys(last).forEach(function(n){ var x=last[n]; if(!x.b) return; t[x.b]=t[x.b]||{}; (t[x.b][x.o]=t[x.b][x.o]||[]).push(n); });
+  return t;
+}
+function _zh(a,b){ return a.localeCompare(b,'zh-Hant'); }
+function _scopeFill(id,items,first,v){
+  var e=document.getElementById(id); e.innerHTML='';
+  [['',first]].concat(items.map(function(x){return[x,x];})).forEach(function(x){
+    var o=document.createElement('option'); o.value=x[0]; o.textContent=x[1]; e.appendChild(o);
+  });
+  e.value=items.indexOf(v)>=0?v:'';
+}
+function scopeSync(from,sc){                 /* from：1＝換了處、2＝換了所；sc＝打開時帶入目前範圍 */
+  var t=_scopeTree(), G=function(i){return document.getElementById(i);};
+  if(sc) _scopeFill('sc-b',sortAreas(Object.keys(t)),'全台',sc.b);
+  var b=G('sc-b').value;
+  if(sc||from===1) _scopeFill('sc-o',Object.keys(t[b]||{}).filter(Boolean).sort(_zh),'全部營業所',sc?sc.o:'');
+  var o=G('sc-o').value;
+  _scopeFill('sc-s',((t[b]||{})[o]||[]).slice().sort(_zh),'全部人員',sc?sc.s:'');
+  G('sc-o-row').style.display=b?'':'none';
+  G('sc-s-row').style.display=b&&o?'':'none';
+}
+function openScope(){
+  scopeSync(0,_scope||{b:'',o:'',s:''});
+  document.getElementById('sc-cancel').style.display=_scope?'':'none';
+  document.getElementById('scope-modal').classList.add('open');
+}
+function closeScope(){ document.getElementById('scope-modal').classList.remove('open'); }
+function scopeGo(){
+  var v=function(i){return document.getElementById(i).value;};
+  _scope={b:v('sc-b'),o:v('sc-b')?v('sc-o'):'',s:v('sc-o')?v('sc-s'):''};
+  try{ localStorage.setItem(SCOPE_KEY,JSON.stringify(_scope)); }catch(e){}
+  closeScope(); _scopeUse();
+  render(); updateGbar();
+  window.scrollTo(0,0); document.getElementById('content-wrap').scrollTop=0;
+}
+function _scopeUse(){
+  var s=_scope||{b:'',o:'',s:''};
+  fStaff=s.s; fArea=s.s?'':s.b; fOffice=s.s?'':s.o;
+  ['b','o','s'].forEach(function(k){ document.body.classList.toggle('sc-'+k, k===(s.s?'s':s.o?'o':s.b?'b':'')); });
+  document.getElementById('scope-txt').textContent='📍 '+([s.b,s.o,s.s].filter(Boolean).join('・')||'全台');
+  buildNavbar();
+}
+/* 開頁：用記住的範圍；沒選過，或資料裡已經沒有這個單位／人，就請他選 */
+function _scopeInit(){
+  if(!_isM) return;
+  try{ _scope=JSON.parse(localStorage.getItem(SCOPE_KEY)||'null'); }catch(e){ _scope=null; }
+  if(_scope){
+    var ok=!_scope.b||allRows.some(function(r){
+      return _scope.s?gv(r,'staff')===_scope.s:gv(r,'area')===_scope.b&&(!_scope.o||gv(r,'office')===_scope.o);
+    });
+    if(!ok) _scope=null;
+  }
+  _scopeUse();
+  if(!_scope) openScope();
 }
 var viewMode='person'; /* 'person' | 'org' */
 
@@ -1275,42 +1402,27 @@ function fetchSyncTime(id,sheet,cell){
 
 function loadData(){
   showLoading();
-  var dataUrl='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:json&sheet='+encodeURIComponent(SHEET_NAME)+'&headers=0';
-  var hdrUrl='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:json&sheet='+encodeURIComponent(SHEET_NAME)+'&headers=0&range=1:1';
-
+  var ny=String(new Date().getFullYear());
+  var cell=function(c){ return !c?'':(c.f!=null&&String(c.f).trim())?String(c.f).trim():(c.v!=null?String(c.v).trim():''); };
+  _yearJobs={}; _srcRows=[];
+  var first=_loadYear(ny);                    /* 先猜今年，跟年度清單同時讀，不用多等一趟 */
   Promise.all([
-    fetch(hdrUrl).then(function(r){return r.text();}),
-    fetch(dataUrl).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();}),
+    _gviz('range=1:1'),
+    _gviz('tq='+encodeURIComponent('select A,count(H) where A is not null group by A')),
+    first,
     fetchSyncTime(SHEET_ID,SYNC_SHEET,SYNC_CELL)
   ]).then(function(res){
-    var hs=res[0],ds=res[1]; _syncTime=res[2];
-    var hs0=JSON.parse(hs.slice(hs.indexOf('{'),hs.lastIndexOf('}')+1));
-    var trueHdrs=(hs0.table&&hs0.table.rows&&hs0.table.rows[0]&&hs0.table.rows[0].c||[]).map(function(c){
-      if(!c) return '';
-      return (c.f!=null&&String(c.f).trim())?String(c.f).trim():(c.v!=null?String(c.v).trim():'');
-    });
-
-    var s=ds.indexOf('{'),e=ds.lastIndexOf('}');
-    var json=JSON.parse(ds.slice(s,e+1));
-    var tbl=json.table;
-    if(!tbl||!tbl.rows||!tbl.rows.length) throw new Error('\u7121\u8CC7\u6599');
-
-    var colLabels=(tbl.cols||[]).map(function(c){return(c.label||'').trim();});
-    var allHeaders=(tbl.rows[0].c||[]).map(function(c,i){
-      if(trueHdrs[i]) return trueHdrs[i];
-      var v=(c&&c.f!=null&&String(c.f).trim())?String(c.f).trim():(c&&c.v!=null?String(c.v).trim():'');
-      return v||colLabels[i]||'';
-    });
-    initCI(allHeaders);
-
-    _srcRows=tbl.rows.slice(1).map(function(row){
-      return(row.c||[]).map(parseCellVal);
-    }).filter(function(r){return !r.every(function(v){return !v.trim();});});
-
+    _syncTime=res[3];
+    initCI(((res[0][0]||{}).c||[]).map(cell));
+    _allYears=res[1].map(function(r){return cell(r.c[0]);}).filter(function(y){return /^\d{4}$/.test(y);}).sort();
+    if(!_allYears.length) throw new Error('\u7121\u8CC7\u6599');
     /* 預設今年；試算表還沒有今年的資料就用最新一年 */
-    var ys=_ygYears(), ny=String(new Date().getFullYear());
-    curYear=ys.indexOf(ny)>=0?ny:(ys[ys.length-1]||'');
+    curYear=_allYears.indexOf(ny)>=0?ny:_allYears[_allYears.length-1];
+    return curYear===ny?res[2]:_loadYear(curYear);
+  }).then(function(rows){
+    _srcRows=rows;
     _useYear();
+    _scopeInit();
     hideLoading();
     render();
     updateGbar();
@@ -1494,7 +1606,7 @@ function getQMonths(q){
 function _isPend(n){return String(n).indexOf('待建檔')===0;}
 function _ppl(a,k){return a.filter(function(x){return !_isPend(x[k]);}).length;}
 
-function getPersonList(){
+function getPersonList(all){   /* all＝不套手機選的「人」，算名次用 */
   var map={};
   var qMonths=curQ?getQMonths(curQ):null;
   allRows.forEach(function(r){
@@ -1520,6 +1632,7 @@ function getPersonList(){
       if(fOffice&&p.office!==fOffice){ delete map[staff]; return; }
     });
   }
+  if(fStaff&&!all) Object.keys(map).forEach(function(staff){ if(staff!==fStaff) delete map[staff]; });
   return map;
 }
 
@@ -1604,12 +1717,12 @@ function render(){
     cards.forEach(function(c){var qd=c.qData;gC+=qd.totalCur;gL+=qd.totalTgt;if(_isPend(c.staff))return;if(qd.totalEval>0)up++;else if(qd.totalEval<0)dn++;});
     var gD=gC-gL;
     countEl.innerHTML='顯示 <b>'+_ppl(cards,'staff')+'</b> 人&emsp;成長合計 <b style="color:'+(gD>=0?'var(--green)':'var(--red)')+'">'+_ygSg(gD)+'</b> 箱（'+_ygPct(_rate(gD,gL))+'）&emsp;成長 <b>'+up+'</b> 人・衰退 <b>'+dn+'</b> 人';
-    updateRank(pMap);
+    updateRank(fStaff?getPersonList(true):pMap);
     return;
   }
   countEl.innerHTML='顯示 <b>'+_ppl(cards,'staff')+'</b> 人&emsp;🎁 預計核發 <b style="color:var(--pos)">+'+posSum+'</b> 箱';
 
-  updateRank(pMap);
+  updateRank(fStaff?getPersonList(true):pMap);
 }
 
 var MNAMES=['','1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
@@ -1651,6 +1764,7 @@ function getStoreList(){
   });
 
   /* 套用篩選 */
+  if(fStaff) Object.keys(storeMap).forEach(function(k){ if(storeMap[k].staff.split('、').indexOf(fStaff)<0) delete storeMap[k]; });
   if(fArea||fOffice){
     Object.keys(storeMap).forEach(function(k){
       var s=storeMap[k];
@@ -2188,6 +2302,7 @@ function makeCard(c){
         (isGrowth()?'<span class="pc-rate '+teCls+'">'+_ygPct(_rate(te,qd.totalTgt))+'</span>':'') +
       '</div>' +
     '</div>' +
+    (fStaff&&c.staff===fStaff?_placeHTML(fStaff):'') +
     '<table class="pc-table">' +
       '<thead><tr><th>\u6708\u4EFD</th><th>\u5BB6\u6578</th><th>'+(isGrowth()?'當期':'當期CTN')+'</th><th>'+_tL()+'</th><th>'+(isGrowth()?'成長':_eL())+'</th>'+(isGrowth()?'<th>成長率</th>':'')+'</tr></thead>' +
       '<tbody>'+rowsHtml+totalRow+'</tbody>' +
@@ -2647,6 +2762,30 @@ function _triggerDownload(canvas, filename, btn){
 }
 
 /* \u2550\u2550 \u6392\u884C\u699C \u2550\u2550 */
+/* 排行：同分同名次（no） */
+function _ranked(staffMap){
+  var ranked=Object.keys(staffMap).map(function(staff){
+    var qd=calcPersonQuarter(staffMap[staff].rows,curQ);
+    var ter=qd.totalEvalRaw, em=qd.evalMonths.length;
+    var dispVal=null, dispStr='\u2014';
+    if(em>=_minM()&&ter!==null){
+      if(ter>0){ dispVal=Math.ceil(fmt1(ter)); dispStr='+'+dispVal; }
+      else if(ter<0){ dispVal=Math.floor(fmt1(ter)); dispStr=String(dispVal); }
+      else { dispVal=0; dispStr='0'; }
+    }
+    return{staff:staff,area:staffMap[staff].area,office:staffMap[staff].office,dispVal:dispVal,dispStr:dispStr,rate:_rate(qd.totalEval,qd.totalTgt)};
+  }).filter(function(x){return x.dispVal!==null&&!_isPend(x.staff);}).sort(function(a,b){return b.dispVal-a.dispVal;});
+  ranked.forEach(function(x,i){ x.no=i&&ranked[i-1].dispVal===x.dispVal?ranked[i-1].no:i+1; });
+  return ranked;
+}
+/* 選了自己：卡片上寫全台、處內名次 */
+function _placeHTML(staff){
+  var all=_ranked(getPersonList(true)), me=all.filter(function(x){return x.staff===staff;})[0];
+  if(!me) return '<div class="pc-place">'+_eS()+'名次：這一季還沒有</div>';
+  var ar=all.filter(function(x){return x.area===me.area;});
+  var no=1+ar.filter(function(x){return x.dispVal>me.dispVal;}).length;
+  return '<div class="pc-place">'+_eS()+'名次：全台 <b>'+me.no+'</b>／'+all.length+' 人　'+esc(me.area)+' <b>'+no+'</b>／'+ar.length+' 人</div>';
+}
 function updateRank(pMap){
   var content=document.getElementById('rd-content');
   content.innerHTML='';
@@ -2661,17 +2800,7 @@ function updateRank(pMap){
       if(!staffMap[staff].office) staffMap[staff].office=gv(r,'office');
     });
   }
-  var ranked=Object.keys(staffMap).map(function(staff){
-    var qd=calcPersonQuarter(staffMap[staff].rows,curQ);
-    var ter=qd.totalEvalRaw, em=qd.evalMonths.length;
-    var dispVal=null, dispStr='\u2014';
-    if(em>=_minM()&&ter!==null){
-      if(ter>0){ dispVal=Math.ceil(fmt1(ter)); dispStr='+'+dispVal; }
-      else if(ter<0){ dispVal=Math.floor(fmt1(ter)); dispStr=String(dispVal); }
-      else { dispVal=0; dispStr='0'; }
-    }
-    return{staff:staff,area:staffMap[staff].area,office:staffMap[staff].office,dispVal:dispVal,dispStr:dispStr,rate:_rate(qd.totalEval,qd.totalTgt)};
-  }).filter(function(x){return x.dispVal!==null&&!_isPend(x.staff);}).sort(function(a,b){return b.dispVal-a.dispVal;});
+  var ranked=_ranked(staffMap);
 
   if(!ranked.length){
     content.innerHTML='<div style="padding:16px;font-size:13px;color:var(--sub);text-align:center;">'+(isGrowth()?'尚無資料':'尚無有效品評資料')+'</div>';
@@ -2687,8 +2816,8 @@ function updateRank(pMap){
     var item=document.createElement('div');
     item.className='rank-item';
     var noEl=document.createElement('div');
-    noEl.className='rank-no'+(i===0?' top1':i===1?' top2':i===2?' top3':'');
-    noEl.textContent=String(i+1);
+    noEl.className='rank-no'+(x.no===1?' top1':x.no===2?' top2':x.no===3?' top3':'');
+    noEl.textContent=String(x.no);
     var info=document.createElement('div');
     info.className='rank-info';
     info.innerHTML='<div class="rank-name">'+esc(x.staff)+'</div><div class="rank-sub">'+esc(x.area)+' \u00B7 '+esc(x.office)+(isGrowth()?' · 成長率 '+_ygPct(x.rate):'')+'</div>';
@@ -2740,7 +2869,7 @@ function mainScreenshot(){
     );
     var navChipOn=document.querySelector('#nav-office-row .nav-chip.on:not(.all)') ||
                   document.querySelector('#nav-area-row .nav-chip.on:not(.all)');
-    var scopeLabel=navChipOn?navChipOn.textContent:'全體';
+    var scopeLabel=fStaff||(navChipOn?navChipOn.textContent:'全體');
     hdr.innerHTML=
       '<span style="font-size:14px;font-weight:900;color:#2D2D2D;">全聯18天推廣進度看板　'+
         _pq()+'　'+(viewMode==='org'?'組織視角':'人員視角')+'　'+scopeLabel+
@@ -2869,7 +2998,7 @@ function _nowStr(){
 }
 
 function _unitLabel(){
-  return fOffice?fOffice:(fArea?fArea+'_全所':'全體');
+  return fStaff||(fOffice?fOffice:(fArea?fArea+'_全所':'全體'));
 }
 
 function downloadXLSX(){
@@ -3450,7 +3579,7 @@ function _ptRefresh(){
 function openPersonTable(){
   var modal=document.getElementById('person-table-modal');
   if(!allRows.length){alert('尚無資料');return;}
-  _ptOfficeFilter=''; _ptAreaFilter=fArea; /* 繼承主頁處別篩選 */
+  _ptOfficeFilter=''; _ptAreaFilter=fArea||(fStaff&&_scope?_scope.b:''); /* 繼承主頁處別篩選 */
   var persons=_buildPersonTableData();
   var scopeLabel=fOffice?fOffice:(fArea?fArea:'全體');
   document.getElementById('ptbl-title').textContent='👤 人員彙整表';
@@ -3950,7 +4079,7 @@ function hideLoading(){
    點選任一列可展開逐月明細。函式前綴 yg / _yg。 */
 var _ygS={year:'',from:1,to:12,area:'',office:'',col:'growth',dir:-1,open:{}};
 var _ygList=[];
-function _ygYears(){var s={};_srcRows.forEach(function(r){var y=gv(r,'year');if(y)s[y]=1;});return Object.keys(s).sort();}
+function _ygYears(){return _allYears;}
 function _ygCompute(){
   var st=_ygS,map={};
   _srcRows.forEach(function(r){
@@ -3988,6 +4117,7 @@ function _ygPct(v){return v===null?'—':(v>0?'+':'')+(v*100).toFixed(1)+'%';}
 function _ygCl(v){return v>0?'#22a84c':v<0?'#d93025':'#999';}
 function ygSet(k,v){
   var s=_ygS;
+  if(k==='year'){ _withYear(v,function(){ s.year=v; _ygRefresh(); }); return; }
   if(k==='from'){s.from=+v;if(s.to<s.from)s.to=s.from;}
   else if(k==='to'){s.to=+v;if(s.from>s.to)s.from=s.to;}
   else if(k==='area'){s.area=v;s.office='';}
@@ -4067,7 +4197,7 @@ function openYearGrowth(){
   var yrs=_ygYears();
   if(!_ygS.year||yrs.indexOf(_ygS.year)<0)_ygS.year=yrs.length?yrs[yrs.length-1]:'';
   if(curYear) _ygS.year=curYear;
-  _ygS.area=fArea||'';_ygS.office=fOffice||'';
+  _ygS.area=fArea||(fStaff&&_scope?_scope.b:'');_ygS.office=fOffice||'';
   _ygRefresh();
   document.getElementById('yg-modal').style.display='flex';
 }
