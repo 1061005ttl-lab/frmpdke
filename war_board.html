@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
+const APP_BUILD = { war: 1, ver: 'v629', time: '2026-12-30 18:00' };
 (function () {
   function fmtTw(d) {
     try {
@@ -4937,6 +4937,7 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
     let storeTypeByCode = {};
     // buildChannelCaches()：資料匯入完成後依通路預先分組快取 validStores／workLogs，避免每次
     // 切換通路或訪頻追追追計算摘要時重新全表掃描比對。
+    let cvsOtherRows = [];   // v629：訪頻追追追選「所／人」時，範圍外（同營業處）的 CVS 客戶資料；只給 CVS 三個月視窗接前幾個月用，不進 rawCustomer／validStores
     let channelStoresCache = {};
     let channelLogsCache = {};
     let channelMonthsCache = []; // 目前所選通路實際出現過的月份清單（yyyyMM 格式，新到舊排序）
@@ -5220,6 +5221,7 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
         leaveRows = [];
         leaveIndex = new Map();
         validStores = [];
+        cvsOtherRows = [];
         channelStoresCache = {};
         channelLogsCache = {};
         channelMonthsCache = [];
@@ -5460,6 +5462,7 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
 
         rawCustomer = [];
         rawCustomerAll = [];
+        cvsOtherRows = [];
         workLogs = [];
         checkinAnomalyRows = [];
         checkinAnomalySeenKeys = new Set();
@@ -5639,6 +5642,7 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
                         addr: idx.addr !== -1 ? String(r[idx.addr] ?? '').trim() : '', // v508
                     };
                     // rawCustomer（既有全部下游邏輯共用）維持原行為：只收 active 列。
+                    if (file.__svCvsOther) { if (active) cvsOtherRows.push(customerRow); return; }   // v629：範圍外的 CVS 店另外放
                     if (active) rawCustomer.push(customerRow);
                     // rawCustomerAll：v213 新增，全狀態都收（含 active 旗標），只供訪員隸屬
                     // 營業所推算使用（見備忘42）。這裡刻意重新展開成新物件（不共用 customerRow
@@ -6143,7 +6147,7 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
     // 只讀不送：GAS 把業務王的客戶資料、工作管理整理成「類型_YYYYMM」分頁＋「資料時間」分頁，試算表共用為「知道連結的任何人可檢視」。
     // 抓回來的 CSV 包成跟本機檔案一樣的 File（路徑 YYYYMM/客戶資料.csv），交給 processFiles，後面全部照儀表板算（數字跟匯入本機同一份資料相同）。
     const SV_CLOUD_SHEET_ID = '1f4yFS21KOjIqssyOpE6OfeqcHEsPRznL--IAHX89QzM';
-    const SV_CLOUD_NEED = { '客戶資料': ['年份', '月份', '營業處名稱', '營業所/課', '主要訪員', '店家代碼'], '工作管理': ['年份', '月份', '營業處', '打卡時間', '店家代碼'] };
+    const SV_CLOUD_NEED = { '客戶資料': ['年份', '月份', '營業處名稱', '營業所/課', '主要訪員', '店家型態', '店家代碼'], '工作管理': ['年份', '月份', '營業處', '打卡時間', '店家代碼'] };
     const SV_CLOUD_HEAD = {};   // 各分頁欄名（找月份時順便記下），用來把欄名換成 gviz 的欄位字母
     function svCloudCol(type, name) { const i = SV_CLOUD_HEAD[type].indexOf(name); let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = (n - 1 - r) / 26; } return s; }
     const svCloudLit = v => v.includes("'") ? '"' + v + '"' : "'" + v + "'";
@@ -6203,6 +6207,12 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
     //   別處的人也會去這些店打卡（2026-10～12 實測每月約 60～80 筆，例：桃園營業處的人去臺中的店），
     //   另外問「別處打過卡的店」，跟這個範圍的店對一下，有的再把那幾筆補下載，數字才跟全台一樣。
     function svCloudCustTq(sc) { const C = '客戶資料', w = []; if (sc.b) w.push(svCloudCol(C, '營業處名稱') + ' = ' + svCloudLit(sc.b)); if (sc.o) w.push(svCloudCol(C, '營業所/課') + ' = ' + svCloudLit(sc.o)); if (sc.s) w.push(svCloudCol(C, '主要訪員') + ' = ' + svCloudLit(sc.s)); return w.length ? 'select * where ' + w.join(' and ') : ''; }
+    // v629：選「所／人」時，另外抓同營業處、不在範圍內的 CVS 店。CVS 看三個月，店算在最新月負責的人名下，前兩個月不管當時是誰都要接起來
+    //   （使用者 2026-12-30）；只抓範圍內會漏掉換人前的月份，沒查的店變成已達。一個處一個月約 2 千家。
+    function svCloudOtherTq(sc) {
+        const C = '客戶資料', eq = (n, v) => svCloudCol(C, n) + ' = ' + svCloudLit(v), mine = [eq('營業所/課', sc.o)]; if (sc.s) mine.push(eq('主要訪員', sc.s));
+        return 'select * where ' + eq('營業處名稱', sc.b) + ' and (' + CHANNELS.cvs.types.map(x => eq('店家型態', x)).join(' or ') + ') and not (' + mine.join(' and ') + ')';
+    }
     async function svCloudWork(month, sc, custText) {
         const W = '工作管理'; if (!sc.b) return await svCloudGet(W, month);
         const br = svCloudCol(W, '營業處') + ' starts with ' + svCloudLit(sc.b), G = svCloudCol(W, '店家代碼');
@@ -6223,7 +6233,14 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
         for (const [t, m] of jobs) {
             let text = t === '客戶資料' ? await svCloudGet(t, m, svCloudCustTq(sc)) : await svCloudWork(m, sc, custText);
             if (!svCloudValid(text, t, m)) throw new Error(t + '_' + m + ' 內容與月份不符');
-            if (t === '客戶資料') custText = text;
+            if (t === '客戶資料') {
+                custText = text;
+                if (sc.b && sc.o) {
+                    const x = await svCloudGet(t, m, svCloudOtherTq(sc)); if (!svCloudValid(x, t, m)) throw new Error(t + '_' + m + ' 內容與月份不符');
+                    const g = new File(['\ufeff' + x], t + '.csv'); g.__svRelPath = m + '/' + g.name; g.__svCvsOther = true; files.push(g);
+                    custText = text.replace(/\n?$/, '\n') + x.slice(x.indexOf('\n') + 1);   // 別處的人去這些店的打卡也要補
+                }
+            }
             const f = new File(['\ufeff' + text], t + '.csv'); text = null; f.__svRelPath = m + '/' + f.name; files.push(f);
             if (onStep) onStep(++done, jobs.length);
         }
@@ -6485,8 +6502,11 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
         }
 
         // CVS：近 3 個月視窗；其餘通路：僅單一月份（但表格會攤開整月 1~31 日）
+        // v629：範圍外的 CVS 店（訪頻追追追選所／人才有）一起進三個月視窗；月份也要算進去（新接手的人前兩個月自己沒有店）
+        const cvsOther = currentChannel === 'cvs' && cvsOtherRows.length ? cvsOtherRows.filter(d => storeMatchesChannel(d, cfg) && levelAllowed(cfg, d.storeLevel)) : [];
+        const windowMonths = cvsOther.length ? [...new Set(channelMonthsCache.concat(cvsOther.map(d => `${d.year}${d.month}`)))].filter(m => m.length === 6).sort().reverse() : channelMonthsCache;
         topMonths = cfg.monthMode === 'window3'
-            ? getMonthWindow(currentMonth, channelMonthsCache)
+            ? getMonthWindow(currentMonth, windowMonths)
             : (currentMonth ? [currentMonth] : []);
 
         const channelStores = channelAllStores.filter(d => topMonths.includes(`${d.year}${d.month}`));
@@ -6495,7 +6515,8 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
         const relevantLogs = channelAllLogs.filter(w => w.ym && topMonths.includes(w.ym));
 
         let data = currentChannel === 'cvs'
-            ? buildCvsTrackerData(channelStores, relevantLogs)
+            ? buildCvsTrackerData(cvsOther.length ? channelStores.concat(cvsOther.filter(d => topMonths.includes(`${d.year}${d.month}`))) : channelStores, relevantLogs)
+                .filter(d => !d._other)   // v629：視窗內最新月不在範圍內的店，算在現在負責的人那邊，不列
             : buildDayBasedTrackerData(currentChannel, channelStores, relevantLogs);
 
         if (opts.skipSort !== true) data.sort(compareStores);
@@ -11434,16 +11455,23 @@ const APP_BUILD = { war: 1, ver: 'v628', time: '2026-12-29 10:00' };
             }
         });
 
+        // v629：範圍外的 CVS 店同樣去重；同店同月範圍內已經有的以範圍內為準
+        if (cvsOtherRows.length) {
+            cvsOtherRows.sort((a, b) => a.month.localeCompare(b.month) || b.code.localeCompare(a.code) || b.cusLvl.localeCompare(a.cusLvl));
+            cvsOtherRows = cvsOtherRows.filter(d => { const k = `${d.month}|${d.code}`; if (seen.has(k)) return false; seen.add(k); d.mainStaff = d.staff; d._other = true; return true; });
+        }
+        const namedRows = cvsOtherRows.length ? validStores.concat(cvsOtherRows) : validStores;
+
         // CVS 店碼/店名一致性清洗：以「該店碼在全部已匯入資料中最新月份」的店名回填覆蓋該店碼
         // 全部月份（非僅所選3個月視窗），確保任何月份查看同店碼店名永遠一致。僅清洗「店名」，
         // 不動「營業處/營業所」（屬組織歸屬，可能合理隨時間變動）。
         const latestNameByCode = {};
-        validStores.forEach(d => {
+        namedRows.forEach(d => {
             const ym = `${d.year}${d.month}`;
             const cur = latestNameByCode[d.code];
             if (!cur || ym > cur.ym) latestNameByCode[d.code] = { ym, name: d.name, cleanedName: d.cleanedName };
         });
-        validStores.forEach(d => {
+        namedRows.forEach(d => {
             const canon = latestNameByCode[d.code];
             if (canon) { d.name = canon.name; d.cleanedName = canon.cleanedName; }
         });
