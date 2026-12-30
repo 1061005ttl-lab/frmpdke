@@ -1,7 +1,7 @@
 <!--
 ════════════════════════════════════════════════════════════
   contract_board.html ─ 品項達成型看板
-  版本：Ver. 1.3.0 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-16
+  版本：Ver. 1.3.1 ｜ 建立：2026-07-05 ｜ 最後更新：2026-12-30
 
 【這個檔案是什麼】
   單一 HTML 檔案，純前端 JS，透過 Google Sheets 的 gviz API 直接讀取
@@ -68,6 +68,12 @@
     ITEM_KEYS 常數需要同步改回對照表模式，目前先以全名直接比對。
 
 【版本紀錄】
+  1.3.1  2026-12-30  手機「彙整看板」「店家明細」視窗的標題列重排（使用者
+                      iPhone 截圖：標題被按鈕擠成一個字一行、✕ 關閉被推出
+                      畫面）：手機改兩排，上排標題＋✕，下排按鈕平均分寬、
+                      只留文字（本板原本漏了其他看板都有的手機規則）。
+                      兩個視窗的按鈕統一包進 .dlg-acts、關閉鈕統一用 ✕；
+                      只改版面，按鈕功能不動。
   1.3.0  2026-12-16  載入加速＋手機先選單位（使用者：進看板都要等很久）。
                       ①原本專案管理(GAS 約 3 秒)→單位名冊→店家名冊→處理層
                       一個等一個（約 7～8 秒）；改成專案管理背景跑（設定存
@@ -409,6 +415,19 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
   #detail-history-body .raw-quiz-list { grid-template-columns:1fr 1fr; }
 }
 
+/* ── 1.3.1 Dialog 標題列：桌機一排（標題｜按鈕｜✕）；寬 900 以下兩排（標題＋✕／按鈕）── */
+.dlg-header { gap:8px; }
+.dlg-ttl { flex:1; min-width:0; font-size:15px; font-weight:900; }
+.dlg-acts { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+.dlg-header .dlg-close { flex-shrink:0; }
+@media (max-width:900px){
+  .dlg-header { flex-wrap:wrap; padding:10px 12px; }
+  .dlg-header .dlg-close { order:1; width:36px; height:36px; padding:0; font-size:16px; }
+  .dlg-acts { order:2; flex:1 0 100%; min-width:0; }
+  .dlg-acts .dlg-action-btn { flex:1 1 auto; min-width:0; min-height:36px; padding:0 4px; font-size:13px; overflow:hidden; }
+  .dlg-acts .btn-icon { display:none; }
+}
+
 /* ── pivot dialog table ── */
 .pivot-tbl { width:100%; border-collapse:collapse; font-size:12.5px; }
 .pivot-tbl th,.pivot-tbl td { padding:7px 10px; border-bottom:1px solid var(--border); text-align:right; }
@@ -490,16 +509,16 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 <div id="detail-dialog" style="display:none" onclick="if(event.target===this)closeStoreDetail()">
   <div class="dlg-box">
     <div class="dlg-header">
-      <span id="dlg-title" style="font-size:14px;font-weight:900;flex:1;min-width:0;"></span>
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-        <button class="dlg-action-btn" id="btn-dlg-back" style="display:none" onclick="backStoreDetailToSummary()"><span>←</span><span class="btn-txt"> 返回</span></button>
-        <button class="dlg-action-btn" id="btn-dlg-line" onclick="storeDetailCopyLine()"><span>💬</span><span class="btn-txt"> LINE</span></button>
-        <button class="dlg-action-btn" id="btn-dlg-line-brief" onclick="storeDetailCopyLineBrief()"><span>✂️</span><span class="btn-txt"> 精簡</span></button>
-        <button class="dlg-action-btn" id="btn-dlg-csv" onclick="storeDetailDownloadCsv()"><span>📥</span><span class="btn-txt"> CSV</span></button>
-        <button class="dlg-action-btn" id="btn-dlg-screenshot" onclick="storeDetailScreenshot()"><span>📸</span><span class="btn-txt"> 截圖</span></button>
+      <div class="dlg-ttl" id="dlg-title"></div>
+      <div class="dlg-acts">
+        <button class="dlg-action-btn" id="btn-dlg-back" style="display:none" onclick="backStoreDetailToSummary()"><span class="btn-icon">←</span><span class="btn-txt"> 返回</span></button>
+        <button class="dlg-action-btn" id="btn-dlg-line" onclick="storeDetailCopyLine()"><span class="btn-icon">💬</span><span class="btn-txt"> LINE</span></button>
+        <button class="dlg-action-btn" id="btn-dlg-line-brief" onclick="storeDetailCopyLineBrief()"><span class="btn-icon">✂️</span><span class="btn-txt"> 精簡</span></button>
+        <button class="dlg-action-btn" id="btn-dlg-csv" onclick="storeDetailDownloadCsv()"><span class="btn-icon">📥</span><span class="btn-txt"> CSV</span></button>
+        <button class="dlg-action-btn" id="btn-dlg-screenshot" onclick="storeDetailScreenshot()"><span class="btn-icon">📸</span><span class="btn-txt"> 截圖</span></button>
         <button class="dlg-action-btn" id="btn-subcol-export" onclick="_jumpToSubcolExport()" title="前往彙整看板「細項匯出」分頁（範圍為目前整體彙整範圍，非僅本店明細）"><span class="btn-icon">🧩</span><span class="btn-txt"> 細項匯出</span></button>
-        <button class="dlg-close" onclick="closeStoreDetail()">✕</button>
       </div>
+      <button class="dlg-close" onclick="closeStoreDetail()" aria-label="關閉">✕</button>
     </div>
     <div class="dlg-body" id="dlg-body" style="overflow:auto;padding:16px 20px;"></div>
   </div>
@@ -509,13 +528,14 @@ body { background:var(--bg); color:var(--text); font-family:'Noto Sans TC','Micr
 <div id="summary-dialog" style="display:none" onclick="if(event.target===this)closeSummaryDialog()">
   <div class="dlg-box">
     <div class="dlg-header">
-      <div id="sum-title" style="font-size:15px;font-weight:700;">彙整看板</div>
-      <div style="flex:1;"></div>
-      <button class="dlg-action-btn" id="btn-sum-line" onclick="summaryShareLine()"><span>📋</span><span class="btn-txt"> LINE</span></button>
-      <button class="dlg-action-btn" id="btn-sum-line-brief" onclick="summaryShareLineBrief()"><span>✂️</span><span class="btn-txt"> 精簡</span></button>
-      <button class="tb-act-btn" id="btn-sum-csv" onclick="downloadDialogCsv()">📥 CSV</button>
-      <button class="dlg-action-btn" id="btn-sum-screenshot" onclick="summaryScreenshot()"><span>📸</span><span class="btn-txt"> 截圖</span></button>
-      <button class="tb-act-btn" onclick="closeSummaryDialog()">✕ 關閉</button>
+      <div class="dlg-ttl" id="sum-title">彙整看板</div>
+      <div class="dlg-acts">
+        <button class="dlg-action-btn" id="btn-sum-line" onclick="summaryShareLine()"><span class="btn-icon">📋</span><span class="btn-txt"> LINE</span></button>
+        <button class="dlg-action-btn" id="btn-sum-line-brief" onclick="summaryShareLineBrief()"><span class="btn-icon">✂️</span><span class="btn-txt"> 精簡</span></button>
+        <button class="dlg-action-btn" id="btn-sum-csv" onclick="downloadDialogCsv()"><span class="btn-icon">📥</span><span class="btn-txt"> CSV</span></button>
+        <button class="dlg-action-btn" id="btn-sum-screenshot" onclick="summaryScreenshot()"><span class="btn-icon">📸</span><span class="btn-txt"> 截圖</span></button>
+      </div>
+      <button class="dlg-close" onclick="closeSummaryDialog()" aria-label="關閉">✕</button>
     </div>
     <div class="pivot-tabs">
       <div class="pivot-tab active" onclick="switchPivotTab('staff',this)">👤 人員</div>
