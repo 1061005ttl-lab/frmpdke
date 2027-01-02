@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
+const APP_BUILD = { war: 1, ver: 'v633', time: '2027-01-02 19:05' };
 (function () {
   function fmtTw(d) {
     try {
@@ -3345,6 +3345,14 @@ const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
         .dr-ml-cardband { position: absolute; top: 0; bottom: 0; background: rgba(34,197,94,0.13); }
         .dr-ml-cut { position: absolute; top: 0; bottom: 0; right: 0; border-left: 2px solid #6b7280; z-index: 2; background: repeating-linear-gradient(135deg, #e5e7eb, #e5e7eb 3px, #f3f4f6 3px, #f3f4f6 6px); }
         #dr-table.dr-nocard .dr-c-card { display: none; }
+        /* v633 讀雲端：沒有座標、打卡異常、備註、全聯18天、傳統業績，這些元件一定是空的，收起來 */
+        body.sv-lean .sv-tl-day-route-btn, body.sv-lean .dr-c-route, body.sv-lean .dr-actions, body.sv-lean .dr-thr-label, body.sv-lean .gps-thr-widget,
+        body.sv-lean #raw-type-btn-celi, body.sv-lean #raw-type-btn-trad, body.sv-lean #temp-ledger-onlyfar-btn,
+        body.sv-lean .dr-detail-table .c-gps, body.sv-lean .dr-detail-table .c-note,
+        body.sv-lean #wlr-table th:nth-child(9), body.sv-lean #wlr-table td:nth-child(9), body.sv-lean #wlr-table th:nth-child(11), body.sv-lean #wlr-table td:nth-child(11), body.sv-lean #wlr-table th:nth-child(12), body.sv-lean #wlr-table td:nth-child(12),
+        body.sv-lean .sv-kpi-3x2 > [id^="sv-ext-kpi-mount-"] { display: none !important; }
+        body.sv-lean .sv-kpi-trend-panel { grid-column: 1 / -1; }
+        body.sv-lean .sv-kpi-3x2 .sv-trend-svg { height: 110px; }
         .chip.dr-click { cursor: pointer; } .chip.dr-click:hover { filter: brightness(0.96); }
         .chip.dr-on { outline: 2px solid #2563eb; background: #dbeafe; }
         .dr-legend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; vertical-align: -1px; margin: 0 0.15rem 0 0.45rem; }
@@ -4960,6 +4968,20 @@ const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
     //   null＝不限（本機匯入、快照）。只管「可以選的月份」；計算（CVS 三個月視窗）一律用全部讀到的月份。
     let svShowYms = null;
     function svShowMonths(list) { if (!svShowYms) return list; const r = list.filter(m => svShowYms.includes(m)); return r.length ? r : list; }
+    // v633（使用者 2027-01-02：「讀雲端進來的，有什麼資料就看什麼資料，沒有資料的、空頁籤的直接收起來」）：
+    //   客戶資料整份沒有「客戶等級」也沒有經緯度＝雲端那份（或由它存成的快照）→ true；本機匯入的原始檔一定有，照舊全部顯示。
+    //   收起來的清單：頁籤在 populateChannelToggle；整塊元件在 CSS 的 body.sv-lean；表格欄位各自用 svLean() 判斷。
+    let svLeanKey = '', svLeanVal = false;
+    function svLean() {
+        const k = svDataVersion + '|' + rawCustomer.length + '|' + checkinAnomalyRows.length;
+        if (k !== svLeanKey) {
+            svLeanKey = k;
+            svLeanVal = rawCustomer.length > 0 && !checkinAnomalyRows.length && !rawCustomer.some(r => r.cusLvl || r.lat != null);
+            document.body.classList.toggle('sv-lean', svLeanVal);
+        }
+        return svLeanVal;
+    }
+    const SV_LEAN_PAGES = ['alloc', 'labor', 'gps'], SV_LEAN_MODES = ['route', 'storemap', 'startend'];
     let overviewScope = 'main'; // 'main'＝主要通路組合（預設）／'all'＝全部店家
     let overviewMonth = null; // 訪頻追追追目前選擇的月份（YYYYMM）；null＝尚未選過，預設抓五通路聯集最新月
     // 訪頻追追追逐通路彙總結果的快取（key=已解析出的月份字串，value=五通路 channels 陣列）。
@@ -6408,15 +6430,16 @@ const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
         // v275：店家分布／原始資料／異常打卡／GPS偏移／臨時點也改成頁籤（原本在 header 右側，是視窗）
         const pgBtn = (key, ic, txt, tip) => `<button type="button" class="channel-btn ${svPageKey === key ? 'active' : ''}" onclick="svOpenPage('${key}')" title="${tip}"><span class="bi">${ic}</span><span class="bt">${txt}</span></button>`;
         const rawButtonHtml = pgBtn('raw', '🗂️', '原始資料', '查看原始資料（店家資料／執行資料／全聯18天資料／傳統業績資料，供覆核用）');
+        const lean = svLean();
         const auditButtonsHtml = pgBtn('abnormal', '🚨', '異常打卡', '異常打卡檢核')
-            + pgBtn('gps', '📍', 'GPS偏移', 'GPS偏移檢核：依「打卡異常」報表的錯誤距離，排出誰有大量的到站／離站地址落差（已排除臨時點）')
+            + (lean ? '' : pgBtn('gps', '📍', 'GPS偏移', 'GPS偏移檢核：依「打卡異常」報表的錯誤距離，排出誰有大量的到站／離站地址落差（已排除臨時點）'))
             + pgBtn('temp', '🚧', '臨時點', '臨時點使用清冊：專門看臨時點打卡，逐筆列出到站/離站/停留、是否為開工/收工、離站位置是否偏移、以及原始備註內容')
             + pgBtn('wlr', '🔎', '執行查核', '執行查核：只用 GPS 打卡與距離，看每小時家數、不合理間隔、待店倍數、按完成後瞬移、衛星異常；只是數據上需要注意，由主管判斷')   // v539：勞逸比的預估負荷／實際在勤／我的團隊、通路配額收掉（分配與人力改在店家分配試算工具），這頁只留執行查核
             + rawButtonHtml;
         const allocButtonHtml = pgBtn('alloc', '🗺', '店家', '店家：各營業所、各訪員的店家數與地圖；選營業所就能調整店家分配、人力試算、營業所重劃、綜合所規劃（調整只是試算草稿，存在這台電腦）');   // v540 併入儀表板；v552 店家分布併進來，頂列只剩這一顆
         // v280：依功能分四組——達成進度（店家達成與否：訪頻追追追彙總＋五通路明細）／訪員（打卡行為：日誌＝一人多日、每日檢視＝一日多人、店家分布＝主責店家地圖）／檢核（打卡資料品質＋原始資料覆核）／業績（購值資料來源不同的兩個獨立儀表板）
         const laborButtonHtml = pgBtn('labor', '⚖️', '勞逸', '勞逸：每個人、每個所的規定需要、實際需要、實做跟合理區間比，可看每天明細；數字跟「🗺 店家」同一套，只看不改');   // v547
-        container.innerHTML = `<div class="ch-group cg-exec" data-label="達成進度">${overviewButtonHtml}${channelButtonsHtml}</div>` + `<div class="ch-group cg-staff" data-label="訪員">${staffLogButtonHtml}${dailyButtonHtml}${allocButtonHtml}${laborButtonHtml}</div>` + `<div class="ch-group cg-audit" data-label="檢核">${auditButtonsHtml}</div>` + `<div class="ch-group cg-proj" data-label="業績">${celiButtonHtml}${tradButtonHtml}</div>`;
+        container.innerHTML = `<div class="ch-group cg-exec" data-label="達成進度">${overviewButtonHtml}${channelButtonsHtml}</div>` + `<div class="ch-group cg-staff" data-label="訪員">${staffLogButtonHtml}${dailyButtonHtml}${lean ? '' : allocButtonHtml + laborButtonHtml}</div>` + `<div class="ch-group cg-audit" data-label="檢核">${auditButtonsHtml}</div>` + (lean && !celiStoreList.length && !tradRows.length ? '' : `<div class="ch-group cg-proj" data-label="業績">${celiButtonHtml}${tradButtonHtml}</div>`);
 
         // v456（備忘 59）：匯出選單已移除，全站匯出集中在 ABX 匯出控制台（svExportOpen）。
     }
@@ -7888,6 +7911,7 @@ const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
     // 頂列頁籤的入口：已在該畫面就不重開（避免白白重算、清掉操作狀態）
     function svOpenPage(key) {
         if (svPageKey === key) return;
+        if (svLean() && SV_LEAN_PAGES.includes(key)) return;   // v633：讀雲端沒有這幾頁
         if (key === 'overview') showOverviewModal();
         else if (key === 'daily') showDailyReviewModal();
         else if (key === 'raw') showRawDataModal();
@@ -11715,9 +11739,11 @@ const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
     function svApplySearch() { (window.__warStubHits || (window.__warStubHits = {}))["svApplySearch"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svStepStaffMonth() { (window.__warStubHits || (window.__warStubHits = {}))["svStepStaffMonth"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svSyncTimeChipsToYm() { (window.__warStubHits || (window.__warStubHits = {}))["svSyncTimeChipsToYm"] = 1; }   // 訪頻追追追瘦身：原功能已刪
+    function svRenderModeTabs() { (window.__warStubHits || (window.__warStubHits = {}))["svRenderModeTabs"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svWeekdayLabel() { (window.__warStubHits || (window.__warStubHits = {}))["svWeekdayLabel"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svRenderScopeBanner() { (window.__warStubHits || (window.__warStubHits = {}))["svRenderScopeBanner"] = 1; }   // 訪頻追追追瘦身：原功能已刪
     function svRender() {
+        if (svLean() && SV_LEAN_MODES.includes(staffViewState.mode)) { staffViewState.mode = 'kpi'; svRenderModeTabs(); }   // v633
         svRenderScopeBanner();
         // 月曆模式一定要有明確月份才畫得出「30/31天」的格子，若目前是「全部月份」
         // 就自動退回最新一個有資料的月份，避免畫面空白、使用者搞不清楚為什麼月曆不見了。
@@ -13284,7 +13310,7 @@ function tSwitch(g){const A=tAnchor();TS.g=g;const O=tOpts(g).filter(o=>o.v!==''
 function tChg(){tFix();tCompute();tUi();xCatChg()}
 const tyF=r=>{const t=r.ty||'';return t==='統一'?'統一(7-11)':t||'–'},dist=m=>m==null?'GPS無效':svFormatDistM(m),dset=(rows,f)=>new Set(rows.map(f)).size,hms=d=>d?[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':'):'';
 const SRCS={
-abn:{title:'異常打卡檢核報告',dlg:'匯出報表｜異常打卡檢核',item:'異常樣態',unit:'筆異常',tot:'樣態合計',cats:ABN_CATS,grp:ABN_GRP,empty:'目前沒有可匯出的異常打卡。',span:()=>ymS(abnormalModalState.ym),pick:()=>[...abnormalModalState.categories],t0:()=>({g:'m',v:abnormalModalState.ym||''}),rows:abnRows,note:d=>abnNote(d),
+abn:{title:'異常打卡檢核報告',dlg:'匯出報表｜異常打卡檢核',item:'異常樣態',unit:'筆異常',tot:'樣態合計',get cats(){return svLean()?ABN_CATS.slice(0,5):ABN_CATS},get grp(){return svLean()?ABN_GRP.slice(0,1):ABN_GRP},empty:'目前沒有可匯出的異常打卡。',span:()=>ymS(abnormalModalState.ym),pick:()=>[...abnormalModalState.categories],t0:()=>({g:'m',v:abnormalModalState.ym||''}),rows:abnRows,note:d=>abnNote(d),
  sumExtra:[{h:'打卡筆數',w:66,v:o=>o.den||''},{h:'異常打卡筆數',w:84,v:o=>o.u},{h:'異常打卡率',w:72,v:o=>o.den?(o.u/o.den*100).toFixed(1)+'%':'–'}],
  sortKeys:[{k:'t',h:'樣態合計',v:o=>o.t},{k:'u',h:'異常打卡筆數',v:o=>o.u},{k:'r',h:'異常打卡率',v:o=>o.den?o.u/o.den:-1},{k:'n',h:'打卡筆數',v:o=>o.den}],
  det:[...C0,{h:'打卡時間',w:124,f:r=>r.t},{h:'店家型態',w:84,f:tyF},{h:'店家',w:150,wrap:1,f:r=>r.n},{h:'店碼',w:100,f:r=>r.c},{h:'說明',wrap:1,f:r=>r.x}]},
@@ -13298,10 +13324,10 @@ gps:{title:'GPS偏移檢核報告',dlg:'匯出報表｜GPS偏移檢核',item:'�
 tmp:{title:'臨時點使用清冊報告',dlg:'匯出報表｜臨時點使用清冊',item:'用途',unit:'筆臨時點',tot:'臨時點筆數',
  cats:[['開工','#15803d'],['收工','#6d28d9'],['開工＋收工','#1d4ed8'],['一般','#475569']],grp:[['🚧 用途','臨時點被當作當天第一站（開工）、最後一站（收工）或一般使用',4]],empty:'目前沒有臨時點打卡紀錄。',t0:()=>({g:'m',v:svTempLedgerState.ym||''}),
  note:noteBox('用途＝開工（當天第一筆為臨時點）／收工（當天最後一筆）／開工＋收工／一般；異地離站＝到站與離站 GPS 相距 ≥ 門檻。','本報表不受頁面處／所／訪員／搜尋篩選影響，請在匯出視窗勾選對象。'),
- sumExtra:[{h:'異地離站',w:72,v:o=>o.rows.filter(r=>r.far).length||''},{h:'有備註',w:66,v:o=>o.rows.filter(r=>r.note).length||''}],
+ get sumExtra(){return svLean()?[]:[{h:'異地離站',w:72,v:o=>o.rows.filter(r=>r.far).length||''},{h:'有備註',w:66,v:o=>o.rows.filter(r=>r.note).length||''}]},
  rows(){let L=svTempLedgerAllEvents();
   return L.map((e,k)=>{const v=svTempMoveVerdict(e);return{ymd:ymdOf(e.ym,e.day),cat:e.usedAsStart&&e.usedAsEnd?'開工＋收工':e.usedAsStart?'開工':e.usedAsEnd?'收工':'一般',b:e.branch||'（未知處）',o:e.office||'',s:e.staffCode?`${e.staff||'-'}-${e.staffCode}`:(e.staff||'-'),i:Number(String(e.ym||0)+String(e.day||0).padStart(2,'0'))*10000+k,dl:e.dateLabel||'',n:e.name||'臨時點',st:e.startLabel||'',en:e.endLabel||'',stay:e.stayMs!=null?formatDuration(e.stayMs):'',v:v.txt||'',far:e.moveM!=null&&e.moveM>=SV_TEMP_FAR_APART_M,note:e.note||'',g:null,u:k}})},
- det:[...C0,{h:'日期',w:84,f:r=>r.dl},{h:'店家名稱',w:130,wrap:1,f:r=>r.n},{h:'到站',w:62,f:r=>r.st},{h:'離站',w:62,f:r=>r.en},{h:'停留',w:64,f:r=>r.stay},{h:'離站位置',w:110,wrap:1,f:r=>r.v},{h:'備註',wrap:1,f:r=>r.note}]},
+ get det(){return [...C0,{h:'日期',w:84,f:r=>r.dl},{h:'店家名稱',w:130,wrap:1,f:r=>r.n},{h:'到站',w:62,f:r=>r.st},{h:'離站',w:62,f:r=>r.en},{h:'停留',w:64,f:r=>r.stay},...(svLean()?[]:[{h:'離站位置',w:110,wrap:1,f:r=>r.v},{h:'備註',wrap:1,f:r=>r.note}])]}},
 daily:{lazy:1,gantt:1,title:'每日執行檢視報告',dlg:'匯出報表｜每日執行檢視',item:'',unit:'筆打卡',tot:'打卡筆數',empty:'目前沒有每日檢視資料（請先開啟每日執行檢視並選好日期）。',
  days:()=>svDailyState?svDailyKeys():[],t0:()=>({g:'d',v:svDailyState?svDailyState.key:''}),
  note:noteBox('資料＝每日執行檢視在所選時間範圍內、且符合頁面篩選條件（營業處／營業所／訪員／搜尋／只看有問題）的訪員；每人每天一組統計欄位（單日時為該員當天的到離站與各類筆數，多日時為各天加總）。','時段圖：按日分組（日期舊到新，同日依處→所→人員），每人每天一條時間軸；色塊＝每筆打卡從到站時間起算的停留（至少 1 分鐘）；紅＝異常打卡、紫＝GPS 偏移、橘＝臨時點，其餘依通路顏色。僅在資料類型含「明細表」時輸出。'),
