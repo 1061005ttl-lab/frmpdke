@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
+const APP_BUILD = { war: 1, ver: 'v632', time: '2027-01-02 19:00' };
 (function () {
   function fmtTw(d) {
     try {
@@ -3920,7 +3920,7 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
 #sv-import-done-badge{display:none!important}
 /* ---- 手機卡片（一個單位一張卡） ---- */
 /* 卡片排成 grid：手機直拿一欄、寬一點（橫拿／平板）自動兩欄以上；全處／全所那張、說明列、路徑列橫跨整列 */
-#war-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px;padding:10px 10px 24px;color:#0f172a;align-items:start}
+#war-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:10px;padding:10px 10px 24px;color:#0f172a;align-items:start}
 #war-cards>:not(.wc),#war-cards>.wc.sum{grid-column:1/-1}
 #war-cards .wc-pills{display:flex;gap:6px}
 #war-cards .wc-pills button{flex:1 1 auto;min-width:0;padding:8px 4px;font-size:14px;font-weight:700;border:1px solid #cbd5e1;border-radius:18px;background:#fff;color:#334155;white-space:nowrap;cursor:pointer}
@@ -4019,6 +4019,18 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
 #war-cards a.wc-u{padding-left:4px!important}
 #war-cards a.wc-u.zero,#war-cards a.wc-u.zero b,#war-cards .wc-v a.zero{color:#0f172a}
 #war-cards .wc-x{font-size:14px;color:#0f172a}
+/* 達成統計（使用者 2027-01-02：五位數擠壓、進度棒不必佔那麼大）：「已達／未達」只在卡片右上角寫一次當欄名，每行只留數字；
+   進度棒縮成一小段，空出來的寬度給數字。欄名列跟每一行用同一組欄寬（--wcg），上下一定對齊 */
+#war-cards{--wcg:3.1em 2.5em minmax(1em,3.5em) minmax(0,1fr) minmax(0,1.15fr)}
+#war-cards .wc-l:not(.wc-g),#war-cards .wc-h.cols{display:grid;grid-template-columns:var(--wcg);gap:5px;font-size:16px}
+#war-cards .wc-h.cols{align-items:baseline;padding:0 4px 0 10px}
+#war-cards .wc-h.cols .wc-name{grid-column:1/4;margin-left:-10px;white-space:nowrap}
+#war-cards .wc-h.cols i{font-style:normal;font-size:15px;font-weight:700;text-align:right;color:#166534}
+#war-cards .wc-h.cols i+i{color:#b91c1c;padding-right:12px}
+#war-cards .wc-l:not(.wc-g) .wc-v b{font-size:22px;line-height:1.2}
+#war-cards .wc-l:not(.wc-g) a.wc-v{padding-top:3px;padding-bottom:3px}
+@media(max-width:345px){#war-cards .wc-l:not(.wc-g) .wc-v b{font-size:18px}}   /* 320 寬的小手機：五位數才放得下 */
+@media(min-width:500px){#war-cards{--wcg:3.1em 2.5em minmax(1em,1fr) 4.6em 5.6em}}
 #war-cards .wc-crumb span,#war-cards .wc-empty,#war-cards .wc-bar2{color:#0f172a}
 #war-sheet .ws-box{max-height:90vh}
 #war-sheet .ws-h{padding:5px 5px 5px 8px;gap:6px}
@@ -5484,7 +5496,7 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
         //   公司桌機分頁 Out of Memory 黑畫面）。用完的那份馬上放掉；處理順序與結果不變。
         const SV_PARSE_AHEAD = 1;   /* 訪頻追追追版：一次只解析一個 */
         const filesRowsPromises = new Array(files.length).fill(null);
-        const startParse = j => { if (j < files.length && !filesRowsPromises[j]) { const f = files[j]; filesRowsPromises[j] = /\.(xlsx|xls)$/i.test(f.name) ? parseXLSX(f) : parseCSV(f); } };
+        const startParse = j => { if (j < files.length && !filesRowsPromises[j]) { const f = files[j]; filesRowsPromises[j] = f.__svWait ? f.__svWait.then(parseCSV) : /\.(xlsx|xls)$/i.test(f.name) ? parseXLSX(f) : parseCSV(f); filesRowsPromises[j].catch(() => {}); } };   // v632 __svWait＝雲端還在下載，到了才解析
         for (let j = 0; j < SV_PARSE_AHEAD; j++) startParse(j);
 
         for (let i = 0; i < files.length; i++) {
@@ -6163,7 +6175,8 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
     const svCloudLit = v => v.includes("'") ? '"' + v + '"' : "'" + v + "'";
     async function svCloudSheet(sheet, tq) {
         const u = 'https://docs.google.com/spreadsheets/d/' + SV_CLOUD_SHEET_ID + '/gviz/tq?tqx=out:csv&headers=1&sheet=' + encodeURIComponent(sheet) + (tq ? '&tq=' + encodeURIComponent(tq) : '');
-        let r; try { r = await fetch(u, { cache: 'no-store' }); } catch (e) { if (location.protocol === 'file:') throw new Error('從電腦直接開的檔案，Google 不給讀雲端。請改從工具庫網站開儀表板（1061005ttl-lab.github.io/tool）再按'); throw new Error('無法讀取雲端試算表。請確認網路，以及試算表共用為「知道連結的任何人可檢視」'); }
+        let r; try { r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw 0; } catch (e) { if (location.protocol !== 'file:') { await new Promise(x => setTimeout(x, 700)); r = await fetch(u, { cache: 'no-store' }).catch(() => null); } }   // v632 同時下載多份，偶爾被擋一份就再試一次
+        if (!r) { if (location.protocol === 'file:') throw new Error('從電腦直接開的檔案，Google 不給讀雲端。請改從工具庫網站開儀表板（1061005ttl-lab.github.io/tool）再按'); throw new Error('無法讀取雲端試算表。請確認網路，以及試算表共用為「知道連結的任何人可檢視」'); }
         const t = await r.text(); if (!r.ok || /^\s*</.test(t)) throw new Error('無法讀取雲端試算表。請確認共用為「知道連結的任何人可檢視」'); return t;
     }
     const svCloudGet = (type, month, tq) => svCloudSheet(type + '_' + month, tq);
@@ -6199,13 +6212,20 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
     function svCloudStampTitle(months, stamps) {
         return (stamps ? months.map(m => ['客戶資料', '工作管理'].map(k => { const r = stamps[k + '|' + m]; return m + ' ' + k + '：' + (r ? '更新 ' + r.upd + '，最後確認 ' + r.chk : '無紀錄'); }).join('\n')).join('\n') : '讀不到「資料時間」分頁') + '\n（台北時間）';
     }
-    // 從這個月往回找（最多 lookback 個月），客戶、工作兩種都有的最新 want 個月；回傳舊到新。每次同時查 6 個月（每個只抓 1 列，很小）
-    async function svCloudFindMonths(want, lookback) {
-        lookback = lookback || 12; const now = new Date(), all = [], found = [];
+    // 從這個月往回找（最多 lookback 個月），客戶、工作兩種都有的最新 want 個月；回傳舊到新。
+    // v632：「資料時間」分頁本來就列了有哪些月份，先看它（一次很小的讀取）＋試問這個月；讀不到、或 slow（下載後發現對不上）才照舊一個月一個月問（12 個分頁，2～12 秒）
+    async function svCloudFindMonths(want, lookback, slow) {
+        lookback = lookback || 12; const now = new Date(), all = [], found = [], types = Object.keys(SV_CLOUD_NEED);
         for (let i = 0; i < lookback; i++) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); all.push('' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0')); }
+        const probe = async (t, m) => svCloudValid(await svCloudGet(t, m, 'select * limit 1'), t, m);
+        if (!slow) {
+            const [st, ...cur] = await Promise.all([svCloudStamps(), ...types.map(t => probe(t, all[0]))]);
+            const ms = st ? all.filter((m, i) => types.every(t => st[t + '|' + m]) || (!i && cur.every(Boolean))).slice(0, want) : [];
+            if (ms.length && (await Promise.all(types.map((t, i) => (ms[0] === all[0] && cur[i]) || probe(t, ms[0])))).every(Boolean)) return ms.reverse();
+        }
         for (let i = 0; i < all.length && found.length < want; i += 6) {
             const part = all.slice(i, i + 6);
-            const ok = await Promise.all(part.map(async m => (await Promise.all(Object.keys(SV_CLOUD_NEED).map(async t => svCloudValid(await svCloudGet(t, m, 'select * limit 1'), t, m)))).every(Boolean)));
+            const ok = await Promise.all(part.map(async m => (await Promise.all(types.map(t => probe(t, m)))).every(Boolean)));
             part.forEach((m, k) => { if (ok[k] && found.length < want) found.push(m); });
         }
         if (!found.length) throw new Error('雲端找不到客戶與工作都有資料的月份');
@@ -6226,9 +6246,10 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
     async function svCloudWork(month, sc, custText, cvsOnly) {
         const W = '工作管理', only = cvsOnly ? ' and ' + svCloudCvs(W) : ''; if (!sc.b) return await svCloudGet(W, month, cvsOnly ? 'select * where ' + svCloudCvs(W) : '');
         const br = svCloudCol(W, '營業處') + ' starts with ' + svCloudLit(sc.b), G = svCloudCol(W, '店家代碼');
-        let text = await svCloudGet(W, month, 'select * where ' + br + only);
+        const textP = svCloudGet(W, month, 'select * where ' + br + only), otherP = svCloudGet(W, month, 'select ' + G + ', count(' + svCloudCol(W, '年份') + ') where not ' + br + only + ' group by ' + G);   // v632 同時問
+        let [text, oth] = await Promise.all([textP, otherP]);
         const cr = parseCSVText(custText), ci = cr[0].map(x => x.trim()).indexOf('店家代碼'), mine = new Set(cr.slice(1).map(r => (r[ci] || '').trim()).filter(Boolean));
-        const other = parseCSVText(await svCloudGet(W, month, 'select ' + G + ', count(' + svCloudCol(W, '年份') + ') where not ' + br + only + ' group by ' + G)).slice(1).map(r => (r[0] || '').trim()).filter(c => mine.has(c));
+        const other = parseCSVText(oth).slice(1).map(r => (r[0] || '').trim()).filter(c => mine.has(c));
         for (let i = 0; i < other.length; i += 60) {   // 一次問 60 家，網址才不會太長
             const part = other.slice(i, i + 60), x = await svCloudGet(W, month, 'select * where not ' + br + ' and (' + part.map(c => G + ' = ' + svCloudLit(c)).join(' or ') + ')' + only);
             const body = x.slice(x.indexOf('\n') + 1); if (body.trim()) text = text.replace(/\n?$/, '\n') + body;
@@ -6236,38 +6257,39 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
         return text;
     }
     // v630 thin＝不給選的月份只抓 CVS（只有 CVS 三個月視窗用得到；訪頻追追追用，省手機流量與記憶體）
-    // 下載這幾個月 × 客戶／工作，包成 File（一次下載一個分頁、下載完就交給 File 並放掉文字：手機記憶體小）。onStep(已完成, 總數)
-    async function svCloudFiles(months, sc, onStep, thin) {
-        const show = svCloudShowOf(months);
-        const jobs = []; months.forEach(m => Object.keys(SV_CLOUD_NEED).forEach(t => jobs.push([t, m])));
-        const files = []; let custText = '', done = 0;
-        if (onStep) onStep(0, jobs.length);
-        for (const [t, m] of jobs) {
-            const cvsOnly = !!thin && !show.includes(m);
-            let text = t === '客戶資料' ? await svCloudGet(t, m, svCloudCustTq(sc, cvsOnly)) : await svCloudWork(m, sc, custText, cvsOnly);
-            if (!svCloudValid(text, t, m)) throw new Error(t + '_' + m + ' 內容與月份不符');
-            if (t === '客戶資料') {
-                custText = text;
-                if (sc.b && sc.o) {
-                    const x = await svCloudGet(t, m, svCloudOtherTq(sc)); if (!svCloudValid(x, t, m)) throw new Error(t + '_' + m + ' 內容與月份不符');
-                    const g = new File(['\ufeff' + x], t + '.csv'); g.__svRelPath = m + '/' + g.name; g.__svCvsOther = true; files.push(g);
-                    custText = text.replace(/\n?$/, '\n') + x.slice(x.indexOf('\n') + 1);   // 別處的人去這些店的打卡也要補
-                }
-            }
-            const f = new File(['\ufeff' + text], t + '.csv'); text = null; f.__svRelPath = m + '/' + f.name; files.push(f);
-            if (onStep) onStep(++done, jobs.length);
-        }
-        files.forEach(f => { f.__svShow = show; });
+    // 下載這幾個月 × 客戶／工作，包成 File。onStep(已完成, 總數)
+    // v632：同時下載（桌機 8 份、手機 3 份），馬上回傳檔案清單；每個檔帶 __svWait（下載好的 File），processFiles 照順序等到一份解析一份，不用等全部下載完。
+    //   下載完就轉成 File、放掉文字（手機記憶體小）。回傳的 files.done＝全部下載完；有一份對不上就丟錯（叫的人用 svCloudFindMonths 的 slow 重來一次）
+    function svCloudFiles(months, sc, onStep, thin) {
+        const show = svCloudShowOf(months), files = [], all = months.length * 2, q = []; let done = 0, free = thin ? 3 : 8;
+        const slot = async fn => { if (free > 0) free--; else await new Promise(r => q.push(r)); try { return await fn(); } finally { const n = q.shift(); if (n) n(); else free++; } };
+        const toFile = (t, m, text) => { if (!svCloudValid(text, t, m)) throw new Error(t + '_' + m + ' 內容與月份不符'); return new File(['\ufeff' + text], t + '.csv'); };
+        const put = (t, m, wait, other) => { const f = new File([], t + '.csv'); f.__svRelPath = m + '/' + f.name; f.__svShow = show; if (other) f.__svCvsOther = true; f.__svWait = wait; wait.catch(() => {}); files.push(f); };
+        const step = x => { if (onStep) onStep(++done, all); return x; };
+        if (onStep) onStep(0, all);
+        months.forEach(m => {
+            const C = '客戶資料', W = '工作管理', cvsOnly = !!thin && !show.includes(m), part = !!(sc.b && sc.o);
+            const cust = slot(async () => {
+                const [a, b] = await Promise.all([svCloudGet(C, m, svCloudCustTq(sc, cvsOnly)), part ? svCloudGet(C, m, svCloudOtherTq(sc)) : null]);
+                return { f: toFile(C, m, a), g: part ? toFile(C, m, b) : null, text: !sc.b ? '' : part ? a.replace(/\n?$/, '\n') + b.slice(b.indexOf('\n') + 1) : a };   // 別處的人去這些店的打卡也要補
+            });
+            if (part) put(C, m, cust.then(c => c.g), true);
+            put(C, m, cust.then(c => step(c.f)));
+            const work = text => slot(async () => toFile(W, m, await svCloudWork(m, sc, text, cvsOnly)));
+            put(W, m, (sc.b ? cust.then(c => work(c.text)) : work('')).then(step));
+        });
+        files.done = Promise.all(files.map(f => f.__svWait)); files.done.catch(() => {});
         return files;
     }
     // ---- 儀表板入口「☁ 讀雲端」（桌機；訪頻追追追用自己的入口，不用這段）----
-    let svCloudBusy = false;
+    let svCloudBusy = false, svCloudPre = null;
     async function svCloudEntUi() {   // 框裡寫雲端最新月份的更新時間（讀不到就不寫，不嚇人：可能只是沒網路）
         const d = document.getElementById('sv-cloud-when'); if (!d) return;
         if (location.protocol === 'file:') {   // v631（使用者 2027-01-02 要提醒詞）：從電腦直接開檔，Google 不給讀雲端；一打開就講，不用等按了才失敗
             const b = document.getElementById('sv-cloud-btn'); b.disabled = true; b.querySelector('.d').textContent = '要從網站開才能用';
             d.classList.add('warn'); d.innerHTML = '這是電腦裡的檔案，讀不到雲端<br><a href="https://1061005ttl-lab.github.io/tool/" target="_blank" rel="noopener">👉 開網站版</a>'; return;
         }
+        svCloudPre = { t: Date.now(), p: svCloudFindMonths(SV_CLOUD_READ) }; svCloudPre.p.catch(() => {});   // v632 入口一打開就先問好有哪些月份，按下去不用等
         const st = await svCloudStamps(); if (!st) return;
         const last = Object.keys(st).map(k => k.split('|')[1]).filter(m => /^\d{6}$/.test(m)).sort().pop(); if (!last) return;
         const f = svCloudFresh(last, st);
@@ -6283,12 +6305,15 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
         svCloudBusy = true; lock(true); svDlNote('');
         try {
             set('☁ 找雲端月份…');   // v630：固定讀 4 個月、可看最新 2 個月，不跟「② 讀幾個月」
-            const months = await svCloudFindMonths(SV_CLOUD_READ);
-            const t1 = performance.now();
-            const files = await svCloudFiles(months, { b: '', o: '', s: '' }, (k, all) => set(`☁ 下載中 ${k}／${all}`, months.map(m => +m.slice(4) + ' 月').join('、')));
-            log('IMPORT', `☁ 讀雲端：${months.join('、')}，下載 ${((performance.now() - t1) / 1000).toFixed(1)} 秒`);
-            set('☁ 計算中…');
-            await processFiles(files);
+            for (const slow of [false, true]) {
+                try {
+                    const t1 = performance.now(), months = (!slow && svCloudPre && Date.now() - svCloudPre.t < 600000 && await svCloudPre.p.catch(() => null)) || await svCloudFindMonths(SV_CLOUD_READ, 0, slow), t2 = performance.now();
+                    const files = svCloudFiles(months, { b: '', o: '', s: '' }, (k, all) => set(`☁ 下載中 ${k}／${all}`, months.map(m => +m.slice(4) + ' 月').join('、')));
+                    files.done.then(() => log('IMPORT', `☁ 讀雲端：${months.join('、')}，找月份 ${((t2 - t1) / 1000).toFixed(1)} 秒、下載 ${((performance.now() - t2) / 1000).toFixed(1)} 秒`), () => {});
+                    await processFiles(files);   // v632 邊下載邊解析
+                    break;
+                } catch (e) { hideOverlay(); if (slow || !/內容與月份不符/.test(String(e && e.message))) throw e; }
+            }
             setTimeout(() => svOpenPage('overview'), 300);   // 比照訪頻追追追：讀完直接開進度總覽
         } catch (e) {
             log('WARN', '☁ 讀雲端失敗', String(e && e.message || e));
@@ -11551,10 +11576,6 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
         // 延後機制沿用既有 overviewBackgroundDirty（closeOverview() 會補做 rebuild/initFilters/render；
         // overviewJump() 自己會刷新並清旗標）。資料異常（0 店／必要欄位缺失）時維持原行為先畫主表，
         // 讓 alert 與警示跟畫面對得起來。
-        // v551：店家分配資料在匯入時就建好（進頁籤不用再等）
-        showOverlay("準備店家分配資料...", 95);
-        await new Promise(r => setTimeout(r, 30));
-        try { svAllocPrebuild(); } catch (e) { console.error(e); }
         const goOverviewFirst = cvsTrackerData.length > 0 && getCriticalMissing().length === 0;        showOverlay(goOverviewFirst ? "完成！開啟訪頻追追追..." : "完成！呈現儀表板...", 100);
 
         if (goOverviewFirst) {
@@ -11588,6 +11609,7 @@ const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
         hidePanel('setup-screen');
         showPanel('app');
         if (goOverviewFirst) showOverviewModal();
+        try { svAllocPrebuild(); } catch (e) { console.error(e); }   // v632：看板先出來，店家分配資料在背景分段準備（v551～v631 算完才給看，多等 6 秒）
     }
 
     /* ============================================================
@@ -15184,7 +15206,7 @@ const CH_COLOR={cvs:'#3b82f6',supermarket:'#0d9488',traditional:'#8b5cf6',bulk:'
    ③略過訪頻追追追用不到的打卡檢核計算（同店連打／同店多人／GPS偏移／打卡樣態）——達成數字只看店家代碼、日期、工作流程，
      不用這些結果；跳過可省記憶體（手機要能打開，業務員在外面看，使用者 2026-12-08） */
 (function(){const run=runPostParsePipeline;
-runPostParsePipeline=async function(){const r=await run.apply(this,arguments);setTimeout(()=>svOpenPage('overview'),300);return r;};
+runPostParsePipeline=async function(){if(window.__warBeforeCalc)await window.__warBeforeCalc();const r=await run.apply(this,arguments);setTimeout(()=>svOpenPage('overview'),300);return r;};
 svAllocPrebuild=function(){};
 buildOverlapContext=function(){};buildCrossStaffStoreDayContext=function(){};buildGpsOffsetContext=function(){};
 classifyCheckinAnomaly=function(){return '-'};
@@ -15320,10 +15342,10 @@ function sKids(ch,p){
 const nameOf=(p,isSum)=>!p.length?'全台':p[p.length-1]+(isSum&&p.length<3?(p.length===1?'（全處）':'（全所）'):'');
 const q6=(ch,p,ach)=>{const a=[ch.key,p[0]||null,p[1]||null,p[2]||null,ach||null,ch.ym||null];return jq(a)};
 /* 一張卡＝一個單位的全部通路（使用者 2026-12-08：五個通路要切五次很不舒服，手機上步驟越少、看到的越多越好）
-   每行：通路（同通路第二行起空白，點通路名＝該通路全部店）｜項目（只有一項的通路不寫）｜進度條｜已達｜未達 */
+   每行：通路（同通路第二行起空白，點通路名＝該通路全部店）｜項目（只有一項的通路不寫）｜進度條｜已達｜未達（欄名只在卡片右上角寫一次） */
 const CH_SHORT={cvs:'CVS',supermarket:'超市',traditional:'傳統',bulk:'量販',rtd:'即飲'};
 const chShort=k=>CH_SHORT[k]||(CHANNELS[k]||{}).label||k;
-const cardHead=(p,isSum,canDrill,right)=>'<div class="wc'+(isSum?' sum':'')+'"><div class="wc-h"><span class="wc-name"'+(canDrill?' data-wdrill="'+jq(p)+'"':'')+'>'+esc(nameOf(p,isSum))+(canDrill?' ›':'')+'</span>'+(right||'')+'</div>';
+const cardHead=(p,isSum,canDrill,right,cols)=>'<div class="wc'+(isSum?' sum':'')+'"><div class="wc-h'+(cols?' cols':'')+'"><span class="wc-name"'+(canDrill?' data-wdrill="'+jq(p)+'"':'')+'>'+esc(nameOf(p,isSum))+(canDrill?' ›':'')+'</span>'+(right||'')+'</div>';
 function sCard(data,p,isSum,canDrill){
   let body='';const ex=[];
   data.forEach(ch=>{
@@ -15332,12 +15354,12 @@ function sCard(data,p,isSum,canDrill){
     r.pairs.forEach((x,i)=>{const all=x.doneCount+x.undoneCount,w=all?x.doneCount/all*100:0;
       body+='<div class="wc-l">'+(i?'<span></span>':'<a class="wc-chn" data-wj="'+q6(ch,p,null)+'" title="'+esc(ch.label)+'全部 '+r.total+' 家">'+esc(chShort(ch.key))+'</a>')
         +'<span class="wc-lab">'+(r.pairs.length>1?esc(x.label):'')+'</span><span class="wc-track"><i style="width:'+w.toFixed(1)+'%"></i></span>'
-        +'<a class="wc-v wc-d" data-wj="'+q6(ch,p,x.doneLabel)+'"><span>已達</span><b>'+x.doneCount+'</b></a><a class="wc-v wc-u '+(x.undoneCount?'bad':'zero')+'" data-wj="'+q6(ch,p,x.undoneLabel)+'"><span>未達</span><b>'+x.undoneCount+'</b><em>›</em></a></div>'});
+        +'<a class="wc-v wc-d" data-wj="'+q6(ch,p,x.doneLabel)+'" aria-label="已達 '+x.doneCount+' 家"><b>'+x.doneCount+'</b></a><a class="wc-v wc-u '+(x.undoneCount?'bad':'zero')+'" data-wj="'+q6(ch,p,x.undoneLabel)+'" aria-label="未達 '+x.undoneCount+' 家"><b>'+x.undoneCount+'</b><em>›</em></a></div>'});
     body+='</div>';
     (r.extras||[]).forEach(e=>{if(e.count)ex.push('<a data-wj="'+q6(ch,p,e.label)+'">'+esc(chShort(ch.key))+' '+esc(e.label)+' '+e.count+'</a>')});
   });
   if(!body)return '';
-  return cardHead(p,isSum,canDrill,'')+body+(ex.length?'<div class="wc-x">'+ex.join('')+'</div>':'')+'</div>';
+  return cardHead(p,isSum,canDrill,'<i>已達</i><i>未達</i>',true)+body+(ex.length?'<div class="wc-x">'+ex.join('')+'</div>':'')+'</div>';
 }
 const undoneSum=(data,p)=>data.reduce((s,ch)=>{const r=sRow(ch,p);return s+(r?r.pairs.reduce((t,x)=>t+x.undoneCount,0):0)},0);
 /* 營業處卡片照固定順序（BRANCH_ORDER，跟儀表板一樣；使用者 2026-12-17），營業所、業務員照未達／落後多的在前 */
@@ -15567,7 +15589,7 @@ async function load(){
   try{
     msg('尋找資料月份…');
     const stampP=svCloudStamps();
-    const months=await svCloudFindMonths(SV_CLOUD_READ),tFind=sec(t0);
+    let months=await svCloudFindMonths(SV_CLOUD_READ),tFind=sec(t0);
     let saved=null,repickNow=false;
     try{saved=JSON.parse(localStorage.getItem(SCOPE_KEY)||'null');repickNow=sessionStorage.getItem('war-repick')==='1';sessionStorage.removeItem('war-repick')}catch(e){}
     const sc=(saved&&!repickNow)?saved:await showPicker(months,saved||{b:'',o:'',s:''});
@@ -15575,17 +15597,27 @@ async function load(){
     const ctP=ctLoad(sc.b||'');   /* 陳列查核跟下載同時跑，算之前等它 */
     /* 選好（或記住的）範圍開始讀之後，隨時可以取消重選：重新整理頁面＝下載、計算全部停掉，記憶體也放掉，回到選單（使用者 2026-12-15） */
     $('cl-cancel').hidden=false;
-    const view=svCloudShowOf(months);   /* v630：背後讀 4 個月給 CVS 比對，畫面只給選最新 2 個月；不給選的月份只抓 CVS */
-    const t1=performance.now();let done=0,all=0;const show=()=>msg('範圍：'+scopeText(sc)+'\n下載資料 '+done+'/'+all+'（'+months.join('、')+'）\n已經過 '+sec(t1));
-    timer=setInterval(show,500);
-    /* 依範圍下載（工作管理怎麼補別處人員的打卡，見儀表板 svCloudWork 的說明） */
-    const files=await svCloudFiles(months,sc,(k,n)=>{done=k;all=n;show()},true);
-    clearInterval(timer);const tDown=sec(t1),t2=performance.now();
-    window.__warScope=sc;document.body.classList.add('war-sc-'+(sc.s?'s':sc.o?'o':sc.b?'b':'all'));
-    msg('範圍：'+scopeText(sc)+'\n計算中…');await Promise.race([ctP,new Promise(r=>setTimeout(r,20000))]);await new Promise(r=>setTimeout(r,50));   /* 先畫出「計算中」再開始算 */
-    await processFiles(files);
+    /* v630：背後讀 4 個月給 CVS 比對，畫面只給選最新 2 個月；不給選的月份只抓 CVS
+       v632：同時下載、到一份解析一份（svCloudFiles）；下載的內容對不上月份時，改用一個月一個月問的方式重找一次 */
+    let view,tDown,t2;
+    for(const slow of [false,true]){
+      try{
+        if(slow)months=await svCloudFindMonths(SV_CLOUD_READ,0,true);
+        view=svCloudShowOf(months);tDown='';
+        const t1=performance.now();let done=0,all=0;
+        const show=()=>msg('範圍：'+scopeText(sc)+(tDown?'\n計算中…':'\n下載資料 '+done+'/'+all+'（'+months.join('、')+'）\n已經過 '+sec(t1)));
+        clearInterval(timer);timer=setInterval(show,500);
+        window.__warScope=sc;document.body.classList.add('war-sc-'+(sc.s?'s':sc.o?'o':sc.b?'b':'all'));
+        /* 依範圍下載（工作管理怎麼補別處人員的打卡，見儀表板 svCloudWork 的說明） */
+        const files=svCloudFiles(months,sc,(k,n)=>{done=k;all=n;show()},true);
+        files.done.then(()=>{tDown=sec(t1);t2=performance.now();show()},()=>{});
+        /* 全部解析完、開始計算前：等陳列查核（最多 20 秒），並先畫出「計算中」 */
+        window.__warBeforeCalc=async()=>{await Promise.race([ctP,new Promise(r=>setTimeout(r,20000))]);await new Promise(r=>setTimeout(r,50))};
+        await processFiles(files);clearInterval(timer);break;
+      }catch(e){clearInterval(timer);if(slow||!/內容與月份不符/.test(String(e&&e.message)))throw e}
+    }
     $('cl-cancel').hidden=true;$('cloud').classList.add('off');
-    const time='找月份 '+tFind+'｜下載 '+tDown+'｜計算 '+sec(t2);
+    const time='找月份 '+tFind+'｜下載 '+tDown+'｜下載完到算好 '+sec(t2);
     showStamp(view,await stampP,sc);
     const codes=new Set(rawCustomerAll.map(r=>r.code)),hit=workLogs.filter(r=>codes.has(r.code)).length;
     /* 算完就放掉兩份客戶原始資料（約 13 萬筆×2）：訪頻追追追只用算好的 validStores／通路分組；用到它們的業務員日誌等功能已刪 */
