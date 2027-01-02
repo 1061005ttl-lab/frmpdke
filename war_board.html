@@ -22,7 +22,7 @@ AI 助理維護說明書（工作原則、必守規則、現行設計、名詞�
    收工蓋章（只更新 time，台灣時區；ver 只要改這一行）：
    sed -i -E "s/(const APP_BUILD = \{ ver: '[^']*', time: ')[^']*'/\1$(TZ=Asia\/Taipei date '+%Y-%m-%d %H:%M')'/" 檔案.html
    time 若留空或仍是 __BUILD_TIME__，徽章退而顯示檔案的最後修改時間（document.lastModified）。 */
-const APP_BUILD = { war: 1, ver: 'v630', time: '2027-01-02 16:47' };
+const APP_BUILD = { war: 1, ver: 'v631', time: '2027-01-02 16:51' };
 (function () {
   function fmtTw(d) {
     try {
@@ -6264,6 +6264,10 @@ const APP_BUILD = { war: 1, ver: 'v630', time: '2027-01-02 16:47' };
     let svCloudBusy = false;
     async function svCloudEntUi() {   // 框裡寫雲端最新月份的更新時間（讀不到就不寫，不嚇人：可能只是沒網路）
         const d = document.getElementById('sv-cloud-when'); if (!d) return;
+        if (location.protocol === 'file:') {   // v631（使用者 2027-01-02 要提醒詞）：從電腦直接開檔，Google 不給讀雲端；一打開就講，不用等按了才失敗
+            const b = document.getElementById('sv-cloud-btn'); b.disabled = true; b.querySelector('.d').textContent = '要從網站開才能用';
+            d.classList.add('warn'); d.innerHTML = '這是電腦裡的檔案，讀不到雲端<br><a href="https://1061005ttl-lab.github.io/tool/" target="_blank" rel="noopener">👉 開網站版</a>'; return;
+        }
         const st = await svCloudStamps(); if (!st) return;
         const last = Object.keys(st).map(k => k.split('|')[1]).filter(m => /^\d{6}$/.test(m)).sort().pop(); if (!last) return;
         const f = svCloudFresh(last, st);
